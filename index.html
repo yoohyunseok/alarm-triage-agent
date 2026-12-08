@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>장애 알람 판별 에이전트</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 관제실 콘솔. 차분하고 근거를 숨기지 않음
+   IDEA: 온콜 관제 콘솔 — 알람이 사건으로 묶이고, 에이전트의 조사 기록이 한 줄씩 남는 화면
+   PICTURE: 첫 화면의 큰 숫자 '알람 N건 → 호출 M건'과 사건 목록, 상세에선 조사 타임라인과 회복 그래프
+   COLOUR and TYPE: steel 패널, 검정, 흰색, 경보 빨강 / Inter Tight + Noto Sans KR
+   LAYOUT: 상단 띠(숫자·탭) → 목록 / 상세(판정·근거 | 조사 과정, 아래 조치) / 비교 막대 */
+:root{color-scheme:light dark;--bg:light-dark(#eef1f3,#101214);--panel:light-dark(#d5dbe0,#16191c);--card:light-dark(#fff,#1d2125);--ink:light-dark(#0d0f11,#eef1f3);--mute:light-dark(#56606a,#9aa4ad);--line:light-dark(#b9c2ca,#2c3238);--red:#e8251a;--amber:light-dark(#a86400,#f0a43a);--grey:light-dark(#6b747c,#8a939b);--ok:light-dark(#1f6f43,#5cc48a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num,.big{font-family:"Inter Tight","Noto Sans KR",sans-serif}
+.band{padding:clamp(18px,3vw,36px) max(4vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:15px;margin:0 0 6px;color:var(--mute);font-weight:500}
+.big{font-size:clamp(34px,6vw,60px);line-height:1.05;font-weight:700;margin:0 0 6px;text-wrap:balance}.big b{color:var(--red)}
+.sub{color:var(--mute);margin:0 0 14px;max-width:75ch}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tabs a,button{font:inherit;font-size:16px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.tabs a[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.mode{font-size:14px;font-weight:700;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card)}.mode.llm{border-color:var(--red);color:var(--red)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px}
+.tag{font-size:13px;font-weight:700;padding:2px 9px;border-radius:99px;white-space:nowrap;color:#fff;display:inline-block}
+.v-즉시{background:var(--red)}.v-대시{background:var(--amber)}.v-무시,.v-알람{background:var(--grey)}
+.bd{font-size:12px;font-weight:700;color:var(--amber);border:1px solid currentColor;border-radius:4px;padding:0 5px;white-space:nowrap}
+.chip{font-size:13px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap;display:inline-block;margin:1px 2px 1px 0}
+.mute{color:var(--mute)}.t{font-variant-numeric:tabular-nums;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:start;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500;font-size:14px}tbody tr{cursor:pointer}tbody tr:hover{background:var(--bg)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.filters button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.detail{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:18px;align-items:start}
+.pad{padding:16px 18px}
+.verdict{font-family:"Inter Tight","Noto Sans KR";font-size:clamp(32px,5vw,46px);font-weight:700;line-height:1.05;margin:4px 0 8px}
+.o-즉시 .verdict{color:var(--red)}.o-대시 .verdict{color:var(--amber)}.o-무시 .verdict,.o-알람 .verdict{color:var(--grey)}
+.kv{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:6px 12px;font-size:15px;margin:10px 0}.kv dt{color:var(--mute)}.kv dd{margin:0}
+.check{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.check li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;padding:10px 12px;border-radius:8px;background:var(--bg)}
+.dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;color:#fff;background:var(--ok)}.dot.y{background:var(--red)}
+.check b{display:block;font-size:15px}.check span{font-size:15px;color:var(--mute)}
+.floor{margin-top:10px;padding:10px 12px;border-radius:8px;font-size:14px;background:var(--bg)}.floor.rv{outline:2px solid var(--amber)}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li{position:relative;padding:8px 0 8px 34px;border-left:2px solid var(--line);margin-left:12px;animation:in .3s ease-out both}
+.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:-13px;top:8px;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:12px;font-weight:700;display:grid;place-items:center}
+.steps code{font:600 13px/1.4 ui-monospace,Menlo,monospace}.steps span{display:block;color:var(--mute);font-size:14px}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}@media(prefers-reduced-motion:reduce){.steps li{animation:none}}
+h2{font-size:18px;margin:0 0 10px}
+.act{margin-top:18px}.act .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+.go{background:var(--red)!important;border-color:var(--red)!important;color:#fff!important;font-weight:700}
+select{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
+.fig{position:relative;height:180px;margin-top:10px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.res{margin-top:10px;padding:12px;border-radius:8px;font-weight:700}.res.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}.res.no{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.mt{font-size:16px;font-weight:700;margin-bottom:8px}
+.bar{display:grid;grid-template-columns:7em minmax(0,1fr) 4.5em;gap:10px;align-items:center;margin:6px 0;font-size:15px}
+.bar i{display:block;height:24px;border-radius:4px;background:var(--grey);transition:width .6s}.bar.ag i{background:var(--red)}.bar .num{text-align:right;font-weight:700;font-size:18px}
+.note{font-size:14px;color:var(--mute);margin:12px 0 0}
+.ok{color:var(--ok)}.no{color:var(--red)}
+details{margin-top:12px;font-size:14px}summary{cursor:pointer;color:var(--mute);min-height:32px}pre{overflow-x:auto;background:var(--bg);padding:10px;border-radius:8px;font-size:12px;max-height:280px}
+footer{color:var(--mute);font-size:14px}footer a{color:inherit}
+.livecards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.livecard{cursor:pointer;padding:16px 18px}.livecard:hover{outline:2px solid var(--ink)}
+.livefig{position:relative;height:260px;margin-top:8px}.livefig>svg{position:absolute;inset:0;width:100%;height:100%}
+.realtag{background:var(--ok)}.cmd{font:600 13px/1.5 ui-monospace,Menlo,monospace;background:var(--bg);padding:8px 10px;border-radius:8px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;margin:6px 0}
+.mins{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.mins span{font-size:13px;padding:3px 8px;border-radius:6px;background:var(--bg)}.mins .y{color:var(--ok);font-weight:700}.mins .n{color:var(--red)}
+.tl{list-style:none;margin:0;padding:0;font-size:14px}.tl li{display:grid;grid-template-columns:5.2em minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px dashed var(--line)}.tl .t{color:var(--mute)}
+@media(max-width:900px){.detail,.metrics{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>장애 알람 1차 판별 AI 에이전트 · 쇼핑몰(Online Boutique) 장애 38건</h1>
+  <p class="big" id="headline">불러오는 중…</p>
+  <p class="sub">반복 알람은 규칙으로 묶고, AI가 지표·로그·트레이스·배포 기록·런북을 직접 조회해 원인 서비스와 담당자, 조치를 정해요. 사람은 즉시 호출 건만 폰으로 승인해요.</p>
+  <nav class="tabs" aria-label="화면">
+    <a href="#list" id="t-list">알람 목록</a><a href="#compare" id="t-compare">비교 결과</a><a href="#live" id="t-live">실제 환경 실행</a>
+    <span class="mode" id="mode"></span>
+  </nav>
+</div></header>
+
+<main class="band"><div class="wrap" id="view"></div></main>
+
+<footer class="band"><div class="wrap">
+  기준: <a href="https://sre.google/sre-book/monitoring-distributed-systems/">Google SRE Book 6장</a> · 조치 원칙: <a href="https://techblog.woowahan.com/4886/">우아한형제들 '우아~한 장애대응'</a> · 데이터: <a href="https://github.com/phamquiluan/RCAEval">RCAEval RE2 Online Boutique</a> (장애 주입 실험, CC BY 4.0) 30건 + 규칙 확인용 설계 시나리오 8건.
+  목록의 조치 실행은 모의 실행(장애 유형별 회복 가정표)이고, <a href="#live">실제 환경 실행</a>은 직접 띄운 Online Boutique에서 진짜로 조치하고 실제 지표로 회복을 판정한 기록이에요.
+</div></footer>
+
+<script src="data/bundle.js"></script>
+<script src="re2.js"></script>
+<script src="core.js"></script>
+<script src="evaluate.js"></script>
+<script src="recorded.js"></script>
+<script src="data/live.js"></script>
+<script src="data/sensitivity.js"></script>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const vc = (v) => (v || '').slice(0, 2);
+  const S = Core.short, A = Core.ACTION_KO;
+  const casesById = Object.fromEntries(DATA.cases.map((c) => [c.id, c]));
+  const episodes = [...DATA.cases.map((c) => Core.buildEpisode(c)), ...DATA.scenarios.map((s) => Core.buildEpisode(casesById[s.base], s))];
+  const hasRec = Object.keys(Recorded).length > 0;
+
+  function resultFor(ep) {
+    const r = Core.ruleJudge(ep);
+    const rec = Recorded[ep.id];
+    if (!rec || r.verdict === '무시' || !r.groups.length) return { ...r, verdict: r.groups.length || r.verdict === '무시' ? r.verdict : '알람 없음' };
+    const f = Core.applyFloor(r.rule.floor, rec.llmVerdict);
+    return { ...r, ...rec, mode: 'llm', verdict: f.verdict, review: f.review, floorNote: f.note, owner: (Core.RUNBOOK[rec.root] || {}).owner || '서비스 담당 온콜' };
+  }
+  const results = episodes.map(resultFor);
+  const ev = Evaluate.evaluate(episodes, results);
+  const firstTime = (ep) => ep.alerts.length ? Core.kst([...ep.alerts].sort((a, b) => a.bucket - b.bucket)[0].firedAt) : '-';
+  const ui = { filter: 'all', acts: {} };
+
+  $('mode').textContent = hasRec ? 'AI 조사 결과 (녹화본)' : '규칙 모드 · AI 조사 전';
+  if (hasRec) $('mode').classList.add('llm');
+  $('headline').innerHTML = `알람 ${ev.alerts}건 → 호출 <b>${ev.agent.pages}건</b>`;
+
+  function listView() {
+    const rows = episodes.map((ep, i) => ({ ep, r: results[i] })).filter(({ ep }) => ui.filter === 'all' || ep.kind === ui.filter);
+    return `<div class="filters" role="group" aria-label="보기">
+      ${[['all', '전체 38건'], ['rcaeval', 'RCAEval 30건'], ['scenario', '설계 시나리오 8건']].map(([k, l]) => `<button data-f="${k}" aria-pressed="${ui.filter === k}">${l}</button>`).join('')}</div>
+      <div class="box"><table class="stack"><thead><tr><th>사건</th><th>알람</th><th>묶음</th><th>판정</th><th>담당자</th><th>첫 알람</th></tr></thead><tbody>
+      ${rows.map(({ ep, r }) => `<tr data-ep="${esc(ep.id)}"><td><b>${esc(ep.title)}</b>${ep.kind === 'scenario' ? ' <span class="chip">시나리오</span>' : ''}</td>
+        <td class="t">${ep.alerts.length}건</td>
+        <td>${r.groups.map((g) => `<span class="chip">${esc(S(g.service))} ${g.alerts.length}</span>`).join('') || '<span class="mute">없음</span>'}</td>
+        <td><span class="tag v-${vc(r.verdict)}">${esc(r.verdict)}</span>${r.review ? ' <span class="bd">함께 검토</span>' : ''}</td>
+        <td>${esc(r.owner || '-')}</td><td class="t">${firstTime(ep)}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="note">RCAEval 사례는 실제 장애 주입 실험의 지표·로그·트레이스에 알람 규칙을 걸어 만든 알람이에요. 사용자 영향 알람은 사용자 요청 경로(frontend와 그 직접 호출)에서 p90 응답 시간이 평소의 2배 이상이면서 100ms 이상 늘거나 5xx가 1% 이상일 때 1분 뒤 울리고, 5분 이어지면 호출로 올라가요. 해제는 평소 1.5배와 +50ms 중 큰 값 아래로 3분 연속일 때예요. CPU·메모리·소켓 급증은 원인 조사용 자원 알람이에요. 시나리오는 규칙 확인용으로 실제 사례에 환경·점검·배포 정보를 덧붙였어요.</p>`;
+  }
+
+  function short(c) {
+    const o = c.output || {};
+    if (o.error) return '오류: ' + o.error;
+    if (o.note && Object.keys(o).length <= 2) return o.note;
+    const pair = (p, u) => (Array.isArray(p) ? `${p[0] ?? '?'} → ${p[1] ?? '?'}${u}` : p);
+    switch (c.name) {
+      case 'list_alerts': return o.groups.map((g) => `${S(g.service)} ${g.alert_types.join('·')} ${g.count}건`).join(', ');
+      case 'get_metrics': return `p90 ${pair(o.p90_latency_ms, 'ms')} · 오류 ${pair(o.error_rate_pct_from_traces, '%')} · CPU ${pair(o.cpu_pct, '%')}${o.cpu_limit_pct ? ` (한도 ${o.cpu_limit_pct}%, 복제본 ${o.replicas_now})` : ''} · 메모리 ${pair(o.memory_mb, 'MB')} · 요청 ${pair(o.requests_per_s, '/s')}`;
+      case 'get_logs': return (o.error_or_warning_lines || []).length ? `에러 줄 ${o.error_or_warning_lines.length}개: ${o.error_or_warning_lines[0].msg || o.error_or_warning_lines[0]}` : '에러 줄 없음' + ((o.biggest_rate_changes_per_min || [])[0] ? ` · 빈도 변화: ${o.biggest_rate_changes_per_min[0].template.slice(0, 50)} ${o.biggest_rate_changes_per_min[0].per_min_before}→${o.biggest_rate_changes_per_min[0].per_min_after}/분` : '');
+      case 'get_trace_calls': return Array.isArray(o.calls) ? o.calls.map((x) => `${x.direction.replace(/ \(.+\)/, '')} ${x.p90_ms_before}→${x.p90_ms_after}ms`).join(' · ') : o.calls;
+      case 'get_deploy_history': return o.deploys_last_24h.length ? o.deploys_last_24h.map((d) => `${d.minutes_ago}분 전 ${d.version} (${d.change})`).join(', ') : '최근 24시간 배포 없음';
+      case 'get_runbook': return `담당 ${o.owner} · 허용 조치 ${o.allowed_actions.map((a) => a.name).join('/')}`;
+    }
+    return JSON.stringify(o).slice(0, 120);
+  }
+
+  function detailView(id) {
+    const i = episodes.findIndex((e) => e.id === id); if (i < 0) return listView();
+    const ep = episodes[i], r = results[i];
+    const cl = r.checklist;
+    const items = cl ? [['user_impact', '사용자 영향'], ['urgency', '긴급성'], ['actionability', '조치 가능성']] : [];
+    const left = `<div class="box pad o-${vc(r.verdict)}">
+      <a href="#list" class="mute">← 목록</a>
+      <h2 style="margin-top:8px">${esc(ep.title)}</h2>
+      <div class="verdict">${esc(r.verdict)}</div>
+      <div>${esc(r.ignoreReason ? r.ignoreReason + '이라 규칙으로 무시해요.' : r.summary || '')}</div>
+      ${r.verdict !== '무시' && r.root ? `<dl class="kv"><dt>원인 서비스</dt><dd><b>${esc(r.root)}</b><br><span class="mute">${esc(r.rootEvidence || '')}</span></dd><dt>호출 담당</dt><dd>${esc(r.owner)}</dd><dt>사람 확인</dt><dd>${r.verdict === '즉시 호출' ? '온콜이 지금 승인' : '근무 시간에 확인'}</dd>${ep.kind === 'rcaeval' ? `<dt>정답</dt><dd>${esc(ep.truth.root)} · ${esc(ep.truth.fault)} 주입 ${r.root === ep.truth.root ? '<span class="ok">✓ 원인 일치</span>' : '<span class="no">✗ 원인 다름</span>'}</dd>` : ''}</dl>` : ''}
+      <ol class="check">${items.map(([k, l]) => `<li><span class="dot ${cl[k].present ? 'y' : ''}">${cl[k].present ? '있' : '없'}</span><div><b>${l} ${cl[k].present ? '있음' : '없음'}</b><span>${esc(cl[k].evidence)}</span></div></li>`).join('')}</ol>
+      ${ep.id === 'S1_deploy_rollback' && LIVE.find((x) => x.scenario === 'deploy') ? `<div class="floor" style="outline:2px solid var(--ok)"><b>실제 환경에서도 해 봤어요.</b> 같은 상황(배포 직후 주문 지연)을 직접 띄운 쇼핑몰에서 재현하고, 승인 후 진짜로 롤백해 실제 지표로 회복을 확인했어요. <a href="#live-${esc(LIVE.find((x) => x.scenario === 'deploy').id)}">실제 실행 기록 보기 →</a></div>` : ''}
+      ${r.rule && !r.rule.ignore ? `<div class="floor ${r.review ? 'rv' : ''}"><b>규칙 하한선:</b> ${esc(r.rule.floor)} · ${esc(r.floorNote || '')}</div>` : ''}
+    </div>`;
+    const steps = [
+      `<li><code>규칙 · 반복 알람 묶기</code><span>알람 ${ep.alerts.length}건 → 서비스별 묶음 ${r.groups.length}개 (${r.groups.map((g) => `${S(g.service)} ${g.alerts.length}`).join(', ') || '없음'})</span></li>`,
+      `<li><code>규칙 · 테스트 알람 거르기</code><span>${r.rule && r.rule.ignore ? esc(r.rule.reason) + ' → 무시' : `운영 환경${ep.meta.maintenance ? ', 점검 중이지만 테스트 아님' : ''} → 조사 진행`}</span></li>`,
+      ...(r.calls || []).map((c) => `<li><code>AI · ${esc(c.name)}(${esc(Object.values(c.input || {}).join(', '))})</code><span>${esc(short(c))}</span></li>`),
+    ];
+    const right = `<div class="box pad"><h2>AI 조사 과정</h2><ol class="steps">${steps.join('')}</ol>
+      ${r.mode !== 'llm' && r.verdict !== '무시' && r.groups.length ? `<p class="note">아직 AI 조사 결과가 없어 규칙 모드로 판정했어요. 원인은 '가장 먼저 알람이 울린 서비스'로 단순 추정했어요.</p>` : ''}
+      ${actionBox(ep, r)}
+      <details><summary>원본 알람 보기 (Alertmanager 형식, ${ep.alerts.length}건)</summary><pre>${esc(JSON.stringify(ep.alerts.slice(0, 12).map((a) => ({ status: a.status, labels: a.labels, annotations: { summary: a.annotations.summary }, startsAt: a.startsAt })), null, 1))}${ep.alerts.length > 12 ? '\n…' : ''}</pre></details></div>`;
+    return `<div class="detail">${left}${right}</div>`;
+  }
+
+  function rollbackRisk(ep, r) {
+    if (ep.id !== 'S8_unrelated_deploy' || r.action?.type !== 'rollback') return null;
+    const trace = (r.calls || []).find((c) => c.name === 'get_trace_calls' && c.input?.service === r.root);
+    const link = trace?.output?.calls?.find((c) =>
+      c.direction.startsWith(`${r.root} → `) && c.p90_ms_before > 0 && c.p90_ms_after / c.p90_ms_before >= 3);
+    return link ? {
+      path: link.direction,
+      before: link.p90_ms_before,
+      after: link.p90_ms_after,
+      ratio: link.p90_ms_after / link.p90_ms_before,
+    } : null;
+  }
+
+  function riskEvidence(risk) {
+    return `${risk.path} · p90 ${risk.before} → ${risk.after}ms (${risk.ratio.toFixed(2)}배)`;
+  }
+
+  function actionBox(ep, r) {
+    if (!r.action || r.verdict === '무시') return '';
+    const st = ui.acts[ep.id] || {};
+    const allowed = (Core.RUNBOOK[r.root] || { actions: ['restart'] }).actions;
+    let h = `<div class="act"><h2>추천 조치</h2><div><b>${esc(r.root)} ${esc(A[r.action.type] || r.action.type)}</b> · <span class="mute">${esc(r.action.reason)}. 예상: ${esc(r.action.expected_effect)}</span></div>`;
+    const risk = rollbackRisk(ep, r);
+    if (risk) h += `<div class="res no"><b>롤백 위험 경고</b><br>${esc(riskEvidence(risk))}<br>호출 p90이 장애 전의 3배 이상이에요. 롤백 전에 호출받은 서비스의 지연을 확인하세요.</div>`;
+    if (!st.runs) {
+      if (st.rejection) {
+        const { id, at, target, action, evidence, reason, status } = st.rejection;
+        h += `<div class="res no">담당자 거절 · 실행 상태: ${esc(status)}</div>
+          <dl class="kv"><dt>사례 ID</dt><dd>${esc(id)}</dd><dt>거절 시각</dt><dd>${esc(at)} (한국 시간)</dd>
+          <dt>제안 대상·조치</dt><dd>${esc(target)} · ${esc(A[action])}</dd>
+          <dt>경고 근거</dt><dd>${evidence ? esc(riskEvidence(evidence)) : '해당 없음'}</dd>
+          <dt>거절 사유</dt><dd>${esc(reason)}</dd></dl>`;
+      } else if (st.rejected) h += `<div class="res no">${esc(st.rejected)} 거절했어요. 조치 없이 ${r.verdict === '즉시 호출' ? '담당자가 직접 확인해요' : '대시보드에 남겨 둬요'}.</div>`;
+      else h += `<div class="row"><button class="go" data-run="${esc(r.action.type)}">승인하고 실행</button>
+        <select id="alt" aria-label="다른 조치">${allowed.filter((a) => a !== r.action.type).map((a) => `<option value="${a}">${A[a]}</option>`).join('')}</select><button data-alt="1">다른 조치로 실행</button>
+        ${ep.id === 'S8_unrelated_deploy' ? '<label for="reject-reason">거절 사유</label><input id="reject-reason" required>' : ''}
+        <button data-reject="1">거절</button></div>`;
+    } else {
+      for (const [k, sim] of st.runs.entries()) {
+        h += `<div class="res ${sim.ok ? 'ok' : 'no'}">${k + 1}차 ${esc(A[sim.action])} (모의 실행): ${esc(sim.message)}</div>`;
+        if (sim.recovery) {
+          h += `<p class="note">회복 기준: ${esc(S(sim.watch))} p90이 장애 전 중앙값(${sim.baseline}ms)의 120% 이하(${sim.recovery.threshold.toFixed(2)}ms)로 ${sim.recovery.requiredMinutes}분 연속 유지.<br>조치 후 분별 모의 p90: ${sim.after.map((value, minute) => `${minute + 1}분 ${value}ms`).join(' · ')}</p>`;
+        }
+        h += `<div class="fig"><svg data-sim="${k}"></svg></div>`;
+      }
+      const last = st.runs[st.runs.length - 1];
+      if (!last.ok) {
+        const tried = st.runs.map((x) => x.action);
+        const next = [r.fallback, ...allowed].find((a) => a && a !== 'none' && !tried.includes(a));
+        h += next ? `<div class="row"><span>다음 조치 제안: <b>${esc(A[next])}</b></span><button class="go" data-run="${next}">승인하고 실행</button><button data-reject="1">그만두고 직접 확인</button></div>` : `<div class="res no">허용된 조치를 모두 시도했어요. 담당자가 직접 원인을 확인해야 해요.</div>`;
+      }
+    }
+    return h + '</div>';
+  }
+
+  function drawSims(ep) {
+    const st = ui.acts[ep.id]; if (!st || !st.runs) return;
+    document.querySelectorAll('svg[data-sim]').forEach((s) => {
+      const sim = st.runs[+s.dataset.sim];
+      const draw = () => {
+        const W = s.clientWidth, H = s.clientHeight; if (!W) return;
+        const vals = [sim.before, sim.before, ...sim.after], n = vals.length, L = 50, R = 10, T = 12, B = 24;
+        const hi = Math.max(...vals, sim.baseline) * 1.1, lo = 0;
+        const X = (i) => L + (i / (n - 1)) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+        const d = vals.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
+        s.innerHTML = `<line x1="${L}" x2="${W - R}" y1="${Y(sim.baseline)}" y2="${Y(sim.baseline)}" stroke="var(--ok)" stroke-dasharray="4 3"/>
+          <text x="${W - R}" y="${Y(sim.baseline) - 5}" text-anchor="end" font-size="12" fill="var(--ok)">장애 전 ${sim.baseline}${sim.unit}</text>
+          <line x1="${X(1.5)}" x2="${X(1.5)}" y1="${T}" y2="${H - B}" stroke="var(--mute)" stroke-dasharray="2 3"/>
+          <text x="${X(1.5) + 4}" y="${T + 10}" font-size="12" fill="var(--mute)">조치 실행</text>
+          <text x="${L - 6}" y="${Y(hi / 1.1) + 4}" text-anchor="end" font-size="11" fill="var(--mute)">${Math.round(hi / 1.1)}</text>
+          <text x="${L - 6}" y="${Y(0) + 4}" text-anchor="end" font-size="11" fill="var(--mute)">0</text>
+          <text x="${L}" y="${H - 6}" font-size="12" fill="var(--mute)">${esc(S(sim.watch))} ${esc(sim.label)} (${esc(sim.unit)}), 1분 간격</text>
+          <path d="${d}" fill="none" stroke="${sim.ok ? 'var(--ok)' : 'var(--red)'}" stroke-width="2.5" stroke-linejoin="round"/>`;
+      };
+      const ro = new ResizeObserver(draw); ro.observe(s);
+    });
+  }
+
+  function compareView() {
+    const b = ev.base, a = ev.agent;
+    const bar = (l, v, m, cls, txt) => `<div class="bar ${cls}"><span>${l}</span><i style="width:${m ? (v / m) * 100 : 0}%"></i><span class="num">${txt ?? v}</span></div>`;
+    const pct = (o) => (o.n ? Math.round((o.ok / o.n) * 100) : 0);
+    return `<div class="metrics">
+      <div class="box pad"><div class="mt">온콜 호출 건수</div>${bar('단순 임계값', b.pages, b.pages, '')}${bar('에이전트', a.pages, b.pages, 'ag')}<p class="note">단순 방식은 울린 알람마다 호출, 에이전트는 사건당 즉시 호출 1번. 대시보드 ${a.dashboard}건, 무시 ${a.ignored}건.</p></div>
+      <div class="box pad"><div class="mt">놓친 장애</div>${bar('단순 임계값', b.missed, Math.max(b.missed, a.missed, 1), '')}${bar('에이전트', a.missed, Math.max(b.missed, a.missed, 1), 'ag')}<p class="note">정답: 장애 주입 뒤 사용자 경로 응답이 평소 2배 이상이면서 +100ms, 또는 5xx 1% 이상이 1분 넘게 나타난 장애 ${ev.impactCases}건(알람과 따로 원자료에서 계산). 그중 호출하지 않은 수.</p></div>
+      <div class="box pad"><div class="mt">담당자 정확도 (원인 서비스)</div>${bar('단순 임계값', pct(b.owner), 100, '', pct(b.owner) + '%')}${bar('에이전트', pct(a.owner), 100, 'ag', pct(a.owner) + '%')}<p class="note">알람이 울린 RCAEval ${b.owner.n}건 기준. 단순 방식은 처음 울린 서비스 담당자를 불러요. 단순 ${b.owner.ok}/${b.owner.n}, 에이전트 ${a.owner.ok}/${a.owner.n}.</p></div>
+    </div>
+    ${hasRec ? '' : '<p class="note"><b>지금은 규칙 모드 결과예요.</b> AI 조사 결과를 넣으면 담당자 정확도가 바뀌어요.</p>'}
+    <h2 style="margin-top:24px">사례별 비교</h2>
+    <div class="box"><table class="stack"><thead><tr><th>사건</th><th>정답 원인</th><th>단순 방식 담당</th><th>에이전트 담당</th><th>판정</th></tr></thead><tbody>
+    ${ev.rows.filter((x) => x.alerts).map((x) => `<tr data-ep="${esc(x.id)}"><td>${esc(x.title)}</td><td>${esc(S(x.truthRoot))}</td>
+      <td class="${x.base.ownerOk ? 'ok' : 'no'}">${esc(S(x.base.ownerSvc || '-'))}</td><td class="${x.agent.ownerOk ? 'ok' : x.agent.ownerSvc ? 'no' : ''}">${esc(S(x.agent.ownerSvc || '-'))}</td>
+      <td><span class="tag v-${vc(x.agent.verdict)}">${esc(x.agent.verdict)}</span> <span class="mute">알람 ${x.alerts}건</span></td></tr>`).join('')}</tbody></table></div>
+    <p class="note">시나리오 판정 일치 ${ev.scenarioMatch.ok}/${ev.scenarioMatch.n} (설계 의도 기준). 실험 데이터라 실제 운영 성능을 뜻하지 않아요.</p>
+    ${sensitivityView()}`;
+  }
+
+  // 민감도 분석: 기준 값을 바꾸면 호출·놓친 장애가 어떻게 바뀌는지 (scripts/sensitivity.js 결과)
+  function sensitivityView() {
+    const SV = window.SENSITIVITY;
+    if (!SV) return '';
+    const ch = SV.chosen, isChosen = (r) => r.latencyX === ch.latencyX && r.latencyAddMs === ch.latencyAddMs && r.pageMin === ch.pageMin;
+    const table = (g, first) => `<div class="box"><table><thead><tr><th>${first}</th><th>알람</th><th>호출</th><th>놓친 장애</th><th>평소 구간 잘못된 알람</th></tr></thead><tbody>
+      ${SV.rows.filter((r) => r.group === g).map((r) => `<tr${isChosen(r) ? ' style="font-weight:700"' : ''}><td>${g.startsWith('응답') ? `평소 ${r.latencyX}배 + ${r.latencyAddMs}ms` : `${r.pageMin}분`}${isChosen(r) ? ' (사용 중)' : ''}</td><td>${r.alerts}</td><td>${r.pages}</td><td class="${r.missed ? 'no' : 'ok'}">${r.missed}/${r.impact}</td><td>${r.falseBefore}</td></tr>`).join('')}</tbody></table></div>`;
+    return `<h2 style="margin-top:24px">민감도 분석: 왜 2배 + 100ms, 5분인가</h2>
+    <p class="note">RCAEval ${SV.cases}건에서 기준 값만 바꿔 다시 판정했어요. 정답(사용자 영향 장애)은 고정이에요. 정답 정의가 2배+100ms를 쓰므로 그 값에 유리한 면이 있어, 아래 표는 '기준을 올리면 무엇을 잃는지'를 보는 용도예요.</p>
+    ${table('응답 시간 배수·하한', '울리는 기준 (호출까지 5분)')}
+    <div style="height:12px"></div>
+    ${table('호출까지 지속 시간', '호출까지 지속 시간 (2배+100ms)')}
+    <p class="note">배수를 3배로 올리면 2건, 5배면 5건을 놓쳐요. 300ms 하한은 6건을 놓치고, 평소 25ms인 실제 환경에선 급증(200ms)도 못 잡아요. 호출까지 1~5분은 결과가 같아서 순간 오류에 덜 민감한 5분을 골랐어요. 평소 구간(사례당 약 12분) 잘못된 알람은 모든 설정에서 0건이지만 구간이 짧아 근거로는 약해요.</p>`;
+  }
+
+
+  // ── 실제 환경 실행 기록 (docker로 띄운 Online Boutique에서 진짜로 장애를 넣고, 진짜로 조치한 기록) ──
+  const LIVE = window.LiveRuns || [];
+  const liveUi = {};
+  const kstFull = (ms) => new Date(ms + 9 * 3600e3).toISOString().replace('T', ' ').slice(0, 16);
+  const kstSec = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(11, 19);
+  const EV_KO = { baseline: '평소 측정', inject: '장애 주입', alert: '알람', investigate: 'AI 조사 시작', proposal: 'AI 제안', decision: '온콜 결정', action: '실제 조치', not_recovered: '미회복', proposal2: '다음 조치 제안', recovered: '회복 확인', give_up: '사람에게 넘김', error: '오류' };
+  const liveById = (id) => LIVE.find((r) => r.id === id);
+  const firstDecision = (run) => run.events.find((e) => e.type === 'decision');
+
+  function liveListView() {
+    if (!LIVE.length) return '<p>아직 실제 환경 실행 기록이 없어요.</p>';
+    return `<p class="sub" style="color:var(--ink)">쇼핑몰(Online Boutique)을 실제로 띄우고 가짜 사용자들이 계속 주문하게 한 상태에서, 장애를 진짜로 넣었어요. AI가 실제 지표·로그·트레이스를 조회해 조치를 제안하고, 승인하면 진짜로 실행한 뒤 실제 지표로 회복을 판정한 기록이에요.</p>
+      <div class="livecards">${LIVE.map((r) => {
+        const acts = r.summary.actions.map((a) => A[a]).join(' → ');
+        return `<div class="box livecard" data-live="${esc(r.id)}" role="link" tabindex="0"><span class="tag realtag">실제 환경</span> <span class="mute t">${kstFull(r.inject_at)}</span>
+          <h2 style="margin:8px 0 6px">${esc(r.title.replace(' (실제 환경)', ''))}</h2>
+          <div>${r.choose === 'ai' ? 'AI 제안 승인' : '온콜이 다른 조치 선택'} · 실행: <b>${esc(acts)}</b></div>
+          <div class="${r.summary.recovered ? 'ok' : 'no'}" style="font-weight:700;margin-top:6px">${r.summary.recovered ? '회복 확인' : '미회복'} · 장애 주입 후 ${r.summary.total_min}분</div>
+          <div class="mute" style="font-size:14px">알람까지 ${r.summary.detect_s}초 · AI 조사 ${r.judged ? r.judged.seconds : '-'}초</div></div>`;
+      }).join('')}</div>
+      <p class="note">조치 승인은 화면에서 직접 누를 수 있지만, 결과는 기록 당시 실제로 실행한 결과를 다시 보여주는 거예요. 기록 실행에서는 운영자가 온콜 역할로 승인했어요.</p>`;
+  }
+
+  function liveDetailView(id) {
+    const run = liveById(id); if (!run) return liveListView();
+    const j = run.judged || {}, st = liveUi[id] || {};
+    const dec = firstDecision(run);
+    const cl = j.checklist || {};
+    const items = [['user_impact', '사용자 영향'], ['urgency', '긴급성'], ['actionability', '조치 가능성']].filter(([k]) => cl[k]);
+    const left = `<div class="box pad o-${vc(j.verdict)}">
+      <a href="#live" class="mute">← 실제 환경 실행</a>
+      <h2 style="margin-top:8px">${esc(run.title)} <span class="tag realtag">실제 환경</span></h2>
+      <div class="verdict">${esc(j.verdict || '-')}</div>
+      <div>${esc(j.summary || '')}</div>
+      <dl class="kv"><dt>원인 서비스</dt><dd><b>${esc(j.root)}</b><br><span class="mute">${esc(j.rootEvidence || '')}</span></dd><dt>호출 담당</dt><dd>${esc(j.owner)}</dd>
+      <dt>실제 원인</dt><dd>${esc(run.events.find((e) => e.type === 'inject').text)} ${j.root === (run.scenario === 'deploy' ? 'checkoutservice' : 'currencyservice') ? '<span class="ok">✓ 원인 일치</span>' : '<span class="no">✗ 원인 다름</span>'}</dd></dl>
+      <ol class="check">${items.map(([k, l]) => `<li><span class="dot ${cl[k].present ? 'y' : ''}">${cl[k].present ? '있' : '없'}</span><div><b>${l} ${cl[k].present ? '있음' : '없음'}</b><span>${esc(cl[k].evidence)}</span></div></li>`).join('')}</ol>
+      ${j.rule ? `<div class="floor"><b>규칙 하한선:</b> ${esc(j.rule.floor)} · ${esc(j.floorNote || '')}</div>` : ''}
+    </div>`;
+    const steps = [
+      `<li><code>규칙 · 반복 알람 묶기</code><span>알람 ${run.alerts.length}건 → 묶음 ${(j.groups || []).length}개 (${(j.groups || []).map((g) => `${S(g.service)} ${g.count}`).join(', ')})</span></li>`,
+      ...(j.calls || []).map((c) => `<li><code>AI · ${esc(c.name)}(${esc(Object.values(c.input || {}).join(', '))})</code><span>${esc(short(c))}</span></li>`),
+    ];
+    let act = `<div class="act"><h2>추천 조치</h2><div><b>${esc(j.root)} ${esc(A[j.action.type])}</b> · <span class="mute">${esc(j.action.reason.replace(/\.$/, ''))}. 예상: ${esc(j.action.expected_effect)}</span></div>`;
+    if (!st.approved) {
+      act += `<div class="row">${run.choose === 'ai'
+        ? `<button class="go" data-live-approve="${esc(id)}">승인하고 실행</button>`
+        : `<button class="go" data-live-approve="${esc(id)}">다른 조치(${esc(A[dec.detail.choice])})로 실행</button>`}
+        <span class="mute" style="font-size:14px">이 기록에서 온콜이 고른 선택이에요. 누르면 실제로 실행된 결과를 이어서 보여줘요.</span></div>`;
+    } else {
+      const after = run.events.filter((e) => e.t >= dec.t && e.type !== 'investigate');
+      act += `<ul class="tl" style="margin-top:10px">${after.map((e) => `<li><span class="t">${kstSec(e.t)}</span><div><b>${esc(EV_KO[e.type] || e.type)}</b> ${esc(e.text)}${e.type === 'action' ? `<div class="cmd">$ ${esc(e.detail.command)}\n${esc(e.detail.output)}</div><span class="mute" style="font-size:13px">명령 실행 ${(e.detail.ms / 1000).toFixed(1)}초${e.detail.from ? ` · ${esc(e.detail.from)} → ${esc(e.detail.to)}` : ''}</span>` : ''}</div></li>`).join('')}</ul>
+        <p class="note">회복 기준: 사용자 응답 시간 p90(1분 단위)이 평소 ${run.baseline.p90_ms}ms의 120%와 +10ms 중 큰 값(${run.baseline.limit_ms}ms) 이하로 3분 연속.${run.baseline.surge_limit_ms ? ` 단, 요청 수가 평소의 2배 이상인 상태가 3분 이어지는 동안(트래픽 급증 중)은 평소 속도로 돌아갈 수 없어서, 알람 해제 기준(평소의 1.5배와 +50ms 중 큰 값 = ${run.baseline.surge_limit_ms}ms) 아래 3분 연속 + 5xx 1% 미만이면 통과로 봐요.` : ''}</p>
+        <div class="mins">${run.minutes.map((m, k) => `<span class="${m.ok ? 'y' : 'n'}">${A[m.action]} 후 ${k + 1 - run.minutes.findIndex((x) => x.action === m.action)}분: ${m.p90_ms}ms${m.limit ? ` / 기준 ${m.limit}ms` : ''} ${m.ok ? '✓' : '✗'}</span>`).join('')}</div>
+        <div class="res ${run.summary.recovered ? 'ok' : 'no'}">${run.summary.recovered ? '회복 확인' : '회복 실패'} · ${esc((run.events.filter((e) => e.type === 'recovered' || e.type === 'give_up').pop() || {}).text || '')}</div>
+        <div class="row"><button data-live-reset="${esc(id)}">처음부터 다시 보기</button></div>`;
+    }
+    act += '</div>';
+    const tl = run.events.filter((e) => st.approved || e.t <= dec.t);
+    const right = `<div class="box pad"><h2>AI 조사 과정 <span class="mute" style="font-size:14px;font-weight:400">실제 지표·로그·트레이스 조회, ${j.seconds}초</span></h2><ol class="steps">${steps.join('')}</ol>${act}</div>`;
+    const top = `<div class="box pad" style="margin-bottom:18px"><h2>사용자 응답 시간 (실제 측정, p90, 30초 단위)</h2>
+      <div class="livefig"><svg id="livefig" role="img" aria-label="사용자 응답 시간 그래프"></svg></div>
+      <ul class="tl">${tl.filter((e) => e.type !== 'investigate').map((e) => `<li><span class="t">${kstSec(e.t)}</span><div><b>${esc(EV_KO[e.type] || e.type)}</b> ${esc(e.text)}</div></li>`).join('')}</ul>
+      <p class="note">${kstFull(run.inject_at)} (한국 시간) 실행. 가짜 사용자 ${run.scenario === 'traffic' ? '6명(장애 주입 때 24명으로 늘림)' : '6명'}이 홈 → 상품 → 장바구니 → 주문을 반복하며 측정했어요. 트레이스는 Jaeger, CPU·메모리는 docker stats에서 가져왔어요.</p></div>`;
+    return top + `<div class="detail">${left}${right}</div>`;
+  }
+
+  function drawLive(id) {
+    const run = liveById(id), s = document.getElementById('livefig'); if (!run || !s) return;
+    const st = liveUi[id] || {}, dec = firstDecision(run);
+    const all = run.buckets.filter((b) => b.p90 != null && b.from >= run.baseline.to - 4 * 60e3); // 예열 구간은 빼고 평소 측정 직전부터
+    const t0 = all[0].from, t1 = all[all.length - 1].from + 30e3;
+    const draw = () => {
+      const W = s.clientWidth, H = s.clientHeight; if (!W) return;
+      const L = 56, R = 12, T = 14, B = 26;
+      const vals = all.map((b) => b.p90), hi = Math.max(...vals, run.baseline.limit_ms) * 1.3, lo = Math.max(1, Math.min(...vals) * 0.7);
+      const X = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+      const Y = (v) => T + (1 - (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) * (H - T - B);
+      const cut = st.approved ? Math.min(t1, dec.t + (performance.now() - st.at) * 400) : dec.t; // 승인 후 400배속 재생
+      const shown = all.filter((b) => b.from + 15e3 <= cut);
+      const d = shown.map((b, i) => `${i ? 'L' : 'M'}${X(b.from + 15e3).toFixed(1)} ${Y(b.p90).toFixed(1)}`).join('');
+      const ticks = [lo, run.baseline.p90_ms, 100, 1000, hi / 1.3].filter((v, i, a) => v >= lo && v <= hi && a.indexOf(v) === i);
+      const marks = run.events.filter((e) => ['inject', 'alert', 'proposal', 'action', 'recovered', 'not_recovered'].includes(e.type) && e.t <= cut);
+      s.innerHTML = `${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--mute)">${Math.round(v)}ms</text>`).join('')}
+        <rect x="${L}" y="${Y(run.baseline.limit_ms)}" width="${W - L - R}" height="${Y(lo) - Y(run.baseline.limit_ms)}" fill="var(--ok)" opacity=".10"/>
+        <text x="${W - R - 4}" y="${Y(run.baseline.limit_ms) - 5}" text-anchor="end" font-size="12" fill="var(--ok)">회복 기준 ${run.baseline.limit_ms}ms 이하</text>
+        ${run.minutes.some((m) => m.surge) ? `<line x1="${L}" x2="${W - R}" y1="${Y(run.baseline.surge_limit_ms)}" y2="${Y(run.baseline.surge_limit_ms)}" stroke="var(--amber)" stroke-dasharray="5 4"/><text x="${W - R - 4}" y="${Y(run.baseline.surge_limit_ms) - 5}" text-anchor="end" font-size="12" fill="var(--amber)">트래픽 급증 중 회복 기준 ${run.baseline.surge_limit_ms}ms 미만</text>` : ''}
+        ${marks.map((e, k) => `<line x1="${X(e.t)}" x2="${X(e.t)}" y1="${T}" y2="${H - B}" stroke="${e.type === 'inject' || e.type === 'not_recovered' ? 'var(--red)' : e.type === 'recovered' ? 'var(--ok)' : 'var(--mute)'}" stroke-dasharray="3 3"/>
+          <text x="${X(e.t) + 4}" y="${T + 12 + (k % 3) * 14}" font-size="12" fill="var(--ink)">${esc(EV_KO[e.type])}</text>`).join('')}
+        <path d="${d}" fill="none" stroke="var(--red)" stroke-width="2.5" stroke-linejoin="round"/>
+        <text x="${L}" y="${H - 6}" font-size="12" fill="var(--mute)">${kstSec(t0)} → ${kstSec(t1)} (한국 시간), 세로축은 로그 눈금</text>`;
+      if (st.approved && cut < t1 && document.getElementById('livefig') === s) requestAnimationFrame(draw);
+    };
+    new ResizeObserver(draw).observe(s);
+  }
+
+  function route() {
+    const h = location.hash.slice(1) || 'list';
+    $('t-list').removeAttribute('aria-current'); $('t-compare').removeAttribute('aria-current'); $('t-live').removeAttribute('aria-current');
+    if (h === 'live' || h.startsWith('live-')) { $('t-live').setAttribute('aria-current', 'page'); $('view').innerHTML = h === 'live' ? liveListView() : liveDetailView(h.slice(5)); drawLive(h.slice(5)); }
+    else if (h === 'compare') { $('t-compare').setAttribute('aria-current', 'page'); $('view').innerHTML = compareView(); }
+    else if (h.startsWith('ep-')) { $('t-list').setAttribute('aria-current', 'page'); const id = h.slice(3); $('view').innerHTML = detailView(id); drawSims(episodes.find((e) => e.id === id) || {}); }
+    else { $('t-list').setAttribute('aria-current', 'page'); $('view').innerHTML = listView(); }
+  }
+
+  $('view').addEventListener('click', (e) => {
+    const tr = e.target.closest('[data-ep]'); if (tr) { location.hash = 'ep-' + tr.dataset.ep; scrollTo(0, 0); return; }
+    const lc = e.target.closest('[data-live]'); if (lc) { location.hash = 'live-' + lc.dataset.live; scrollTo(0, 0); return; }
+    const la = e.target.closest('[data-live-approve]'); if (la) { liveUi[la.dataset.liveApprove] = { approved: true, at: performance.now() }; route(); return; }
+    const lr = e.target.closest('[data-live-reset]'); if (lr) { delete liveUi[lr.dataset.liveReset]; route(); return; }
+    const f = e.target.closest('[data-f]'); if (f) { ui.filter = f.dataset.f; route(); return; }
+    const id = location.hash.slice(4), i = episodes.findIndex((x) => x.id === id); if (i < 0) return;
+    const ep = episodes[i], r = results[i], st = (ui.acts[id] = ui.acts[id] || {});
+    const run = (t) => { st.runs = st.runs || []; st.runs.push(Core.simulate(ep, r, t)); route(); };
+    if (e.target.closest('[data-run]')) run(e.target.closest('[data-run]').dataset.run);
+    else if (e.target.closest('[data-alt]')) run($('alt').value);
+    else if (e.target.closest('[data-reject]')) {
+      if (ep.id === 'S8_unrelated_deploy' && !st.runs) {
+        const field = $('reject-reason'), reason = field.value.trim();
+        field.setCustomValidity(reason ? '' : '거절 사유를 입력하세요.');
+        if (!field.reportValidity()) return;
+        st.rejection = { id, at: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }),
+          target: r.root, action: r.action.type, evidence: rollbackRisk(ep, r), reason, status: '미실행' };
+      } else {
+        st.rejected = new Date().toTimeString().slice(0, 5);
+      }
+      st.runs = null;
+      route();
+    }
+  });
+  addEventListener('hashchange', route);
+  route();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+--- /tmp/ob/src/checkoutservice/main.go	2026-12-08 04:28:42.960525942 +0000
++++ main.go	2026-12-08 04:33:45.665176975 +0000
+@@ -229,6 +229,8 @@
+ 
+ func (cs *checkoutService) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (*pb.PlaceOrderResponse, error) {
+ 	log.Infof("[PlaceOrder] user_id=%q user_currency=%q", req.UserId, req.UserCurrency)
++	// v2 (bad deploy): new "order validation" step that is accidentally slow
++	time.Sleep(2 * time.Second)
+ 
+ 	orderID, err := uuid.NewUUID()
+ 	if err != nil {

@@ -1,0 +1,4194 @@
+{
+ "id": "live_runaway_ai_202612080522",
+ "scenario": "runaway",
+ "title": "환율 서비스 CPU 폭주 (실제 환경)",
+ "choose": "ai",
+ "recover_rule": {
+  "ratio": 1.2,
+  "minMarginMs": 10,
+  "minutes": 3,
+  "giveUpMin": 6
+ },
+ "events": [
+  {
+   "t": 1796707611111,
+   "type": "baseline",
+   "text": "평소 사용자 응답 시간 p90 = 21ms (장애 전 3분)"
+  },
+  {
+   "t": 1796707611763,
+   "type": "inject",
+   "text": "환율 서비스 컨테이너 안에 CPU를 다 쓰는 폭주 프로세스 3개 실행 (재시작하면 사라짐)",
+   "detail": {
+    "command": "docker compose -p boutique exec -d currencyservice node -e while(true){} (× 3)",
+    "output": "",
+    "ms": 649
+   }
+  },
+  {
+   "t": 1796707671138,
+   "type": "alert",
+   "text": "알람 발생: checkoutservice HighLatency: 107.29ms (p90 ≥ 장애 전 중앙값 20.3ms × 3)",
+   "detail": {
+    "alerts": [
+     "checkoutservice HighLatency: 107.29ms (p90 ≥ 장애 전 중앙값 20.3ms × 3)",
+     "currencyservice CPUHigh: 49.01% (CPU ≥ 평소 2.7 × 3)",
+     "frontend HighLatency: 198ms (p90 ≥ 장애 전 중앙값 21.0ms × 3)"
+    ]
+   }
+  },
+  {
+   "t": 1796707731033,
+   "type": "investigate",
+   "text": "AI 조사 시작 (알람 3건)"
+  },
+  {
+   "t": 1796707780270,
+   "type": "proposal",
+   "text": "AI 판정: 즉시 호출 · 원인 currencyservice · 담당 플랫폼팀 온콜 · 제안 스케일아웃",
+   "detail": {
+    "summary": "currencyservice CPU 급증 및 지연으로 인해 상위 서비스인 frontend와 checkoutservice에 고지연 알람 발생"
+   }
+  },
+  {
+   "t": 1796707780270,
+   "type": "decision",
+   "text": "온콜 승인: 스케일아웃",
+   "detail": {
+    "choice": "scaleout",
+    "by": "온콜(기록 실행에서는 운영자가 대신 선택)"
+   }
+  },
+  {
+   "t": 1796707780608,
+   "type": "action",
+   "text": "실제 실행: 스케일아웃 currencyservice",
+   "detail": {
+    "command": "docker compose -p boutique up -d --no-deps --no-recreate --scale currencyservice=2 currencyservice",
+    "output": "Container boutique-currencyservice-1 Running \n Container boutique-currencyservice-2 Creating \n Container boutique-currencyservice-2 Created \n Container boutique-currencyservice-2 Starting \n Container boutique-currencyservice-2 Started",
+    "ms": 337,
+    "from": 1,
+    "to": 2
+   }
+  },
+  {
+   "t": 1796708151207,
+   "type": "not_recovered",
+   "text": "6분이 지나도 회복 기준 미달 (최근 1분 p90 197ms, 기준 31ms)"
+  },
+  {
+   "t": 1796708151207,
+   "type": "proposal2",
+   "text": "다음 조치 제안: 재시작 (AI의 대체 조치)"
+  },
+  {
+   "t": 1796708151207,
+   "type": "decision",
+   "text": "온콜 승인: 재시작",
+   "detail": {
+    "choice": "restart",
+    "by": "온콜(기록 실행에서는 운영자가 대신 선택)"
+   }
+  },
+  {
+   "t": 1796708161698,
+   "type": "action",
+   "text": "실제 실행: 재시작 currencyservice",
+   "detail": {
+    "command": "docker compose -p boutique restart currencyservice",
+    "output": "Container boutique-currencyservice-1 Restarting \n Container boutique-currencyservice-2 Restarting \n Container boutique-currencyservice-2 Started \n Container boutique-currencyservice-1 Started",
+    "ms": 10490
+   }
+  },
+  {
+   "t": 1796708391266,
+   "type": "recovered",
+   "text": "회복 확인: 사용자 p90이 평소(21ms)의 120%와 +10ms 중 큰 값(31ms) 이하로 3분 연속 (24ms, 20ms, 23ms)",
+   "detail": {
+    "after_action_min": 3
+   }
+  }
+ ],
+ "minutes": [
+  {
+   "from": 1796707780608,
+   "p90_ms": 194,
+   "err_pct": 0,
+   "n": 791,
+   "ok": false,
+   "action": "scaleout"
+  },
+  {
+   "from": 1796707840608,
+   "p90_ms": 206,
+   "err_pct": 0,
+   "n": 743,
+   "ok": false,
+   "action": "scaleout"
+  },
+  {
+   "from": 1796707900608,
+   "p90_ms": 202,
+   "err_pct": 0,
+   "n": 756,
+   "ok": false,
+   "action": "scaleout"
+  },
+  {
+   "from": 1796707960608,
+   "p90_ms": 198,
+   "err_pct": 0,
+   "n": 770,
+   "ok": false,
+   "action": "scaleout"
+  },
+  {
+   "from": 1796708020608,
+   "p90_ms": 197,
+   "err_pct": 0,
+   "n": 774,
+   "ok": false,
+   "action": "scaleout"
+  },
+  {
+   "from": 1796708161698,
+   "p90_ms": 24,
+   "err_pct": 2.1,
+   "n": 964,
+   "ok": true,
+   "action": "restart"
+  },
+  {
+   "from": 1796708221698,
+   "p90_ms": 20,
+   "err_pct": 0,
+   "n": 970,
+   "ok": true,
+   "action": "restart"
+  },
+  {
+   "from": 1796708281698,
+   "p90_ms": 23,
+   "err_pct": 0,
+   "n": 962,
+   "ok": true,
+   "action": "restart"
+  }
+ ],
+ "buckets": [
+  {
+   "from": 1796707410000,
+   "front_p90": 27,
+   "front_err": 0,
+   "n": 480,
+   "checkout_p90": 30,
+   "server": {
+    "frontend": {
+     "calls": 480,
+     "p50_ms": 9.03,
+     "p90_ms": 25.88,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1536,
+     "p50_ms": 0.06,
+     "p90_ms": 0.14,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 480,
+     "p50_ms": 0.06,
+     "p90_ms": 0.12,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.18,
+     "p90_ms": 0.76,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 15.01,
+     "p90_ms": 24.08,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.1,
+     "p90_ms": 0.23,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 1.3,
+    "redis-cart": 0.5,
+    "emailservice": 0.8,
+    "paymentservice": 0,
+    "currencyservice": 1.4,
+    "productcatalogservice": 0.6,
+    "checkoutservice": 0,
+    "frontend": 3.6,
+    "shippingservice": 0.4
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707440000,
+   "front_p90": 20,
+   "front_err": 0,
+   "n": 480,
+   "checkout_p90": 24,
+   "server": {
+    "currencyservice": {
+     "calls": 1536,
+     "p50_ms": 0.07,
+     "p90_ms": 0.16,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 480,
+     "p50_ms": 0.08,
+     "p90_ms": 0.13,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 480,
+     "p50_ms": 7.9,
+     "p90_ms": 18.87,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.16,
+     "p90_ms": 0.28,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 13.58,
+     "p90_ms": 20.29,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.25,
+     "p90_ms": 0.81,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 2,
+    "redis-cart": 0.6,
+    "emailservice": 0.2,
+    "paymentservice": 0,
+    "currencyservice": 4.9,
+    "productcatalogservice": 1,
+    "checkoutservice": 0,
+    "frontend": 6.3,
+    "shippingservice": 0.8
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707470000,
+   "front_p90": 22,
+   "front_err": 0,
+   "n": 480,
+   "checkout_p90": 27,
+   "server": {
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.24,
+     "p90_ms": 0.73,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.19,
+     "p90_ms": 0.34,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 480,
+     "p50_ms": 8.76,
+     "p90_ms": 20.52,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 480,
+     "p50_ms": 0.09,
+     "p90_ms": 0.16,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 13.08,
+     "p90_ms": 21.1,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1536,
+     "p50_ms": 0.09,
+     "p90_ms": 0.17,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 2,
+    "redis-cart": 0.7,
+    "emailservice": 0.2,
+    "paymentservice": 0,
+    "currencyservice": 4.6,
+    "productcatalogservice": 1.3,
+    "checkoutservice": 0,
+    "frontend": 6.3,
+    "shippingservice": 0
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707500000,
+   "front_p90": 18,
+   "front_err": 0,
+   "n": 484,
+   "checkout_p90": 19,
+   "server": {
+    "currencyservice": {
+     "calls": 1576,
+     "p50_ms": 0.06,
+     "p90_ms": 0.14,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 484,
+     "p50_ms": 7.43,
+     "p90_ms": 16.22,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 484,
+     "p50_ms": 0.07,
+     "p90_ms": 0.11,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.2,
+     "p90_ms": 0.51,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 11.11,
+     "p90_ms": 14.62,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.16,
+     "p90_ms": 0.25,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 1.6,
+    "redis-cart": 0.6,
+    "emailservice": 0.2,
+    "paymentservice": 0.5,
+    "currencyservice": 1.8,
+    "productcatalogservice": 1.2,
+    "checkoutservice": 0,
+    "frontend": 4.1,
+    "shippingservice": 0.4
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707530000,
+   "front_p90": 19,
+   "front_err": 0,
+   "n": 486,
+   "checkout_p90": 20,
+   "server": {
+    "productcatalogservice": {
+     "calls": 486,
+     "p50_ms": 0.07,
+     "p90_ms": 0.13,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 486,
+     "p50_ms": 7.48,
+     "p90_ms": 16.98,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1564,
+     "p50_ms": 0.06,
+     "p90_ms": 0.14,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.22,
+     "p90_ms": 0.67,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 11.87,
+     "p90_ms": 15.85,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.17,
+     "p90_ms": 0.3,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 2,
+    "redis-cart": 0.6,
+    "emailservice": 0.7,
+    "paymentservice": 0.6,
+    "currencyservice": 2.4,
+    "productcatalogservice": 0.6,
+    "checkoutservice": 1.9,
+    "frontend": 3.1,
+    "shippingservice": 0.4
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707560000,
+   "front_p90": 21,
+   "front_err": 0,
+   "n": 483,
+   "checkout_p90": 24,
+   "server": {
+    "productcatalogservice": {
+     "calls": 483,
+     "p50_ms": 0.09,
+     "p90_ms": 0.14,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 14.03,
+     "p90_ms": 17.77,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.2,
+     "p90_ms": 0.37,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.26,
+     "p90_ms": 0.59,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 483,
+     "p50_ms": 8.52,
+     "p90_ms": 18.91,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1540,
+     "p50_ms": 0.08,
+     "p90_ms": 0.17,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 2.2,
+    "redis-cart": 0.6,
+    "emailservice": 1,
+    "paymentservice": 0.5,
+    "currencyservice": 2.7,
+    "productcatalogservice": 1.2,
+    "checkoutservice": 1.9,
+    "frontend": 3.8,
+    "shippingservice": 0
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707590000,
+   "front_p90": 102,
+   "front_err": 0,
+   "n": 460,
+   "checkout_p90": 111,
+   "server": {
+    "currencyservice": {
+     "calls": 1453,
+     "p50_ms": 0.09,
+     "p90_ms": 0.19,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 460,
+     "p50_ms": 11.93,
+     "p90_ms": 99.21,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 460,
+     "p50_ms": 0.09,
+     "p90_ms": 0.15,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 91,
+     "p50_ms": 14.4,
+     "p90_ms": 96.89,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 91,
+     "p50_ms": 0.21,
+     "p90_ms": 0.46,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 91,
+     "p50_ms": 0.21,
+     "p90_ms": 0.68,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 1.2,
+    "redis-cart": 0.5,
+    "emailservice": 0.5,
+    "paymentservice": 0.2,
+    "currencyservice": 50.7,
+    "productcatalogservice": 0.5,
+    "checkoutservice": 0.6,
+    "frontend": 3.4,
+    "shippingservice": 0.6
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707620000,
+   "front_p90": 198,
+   "front_err": 0,
+   "n": 388,
+   "checkout_p90": 198,
+   "server": {
+    "productcatalogservice": {
+     "calls": 388,
+     "p50_ms": 0.07,
+     "p90_ms": 0.2,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 388,
+     "p50_ms": 96.53,
+     "p90_ms": 194.9,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1246,
+     "p50_ms": 0.07,
+     "p90_ms": 0.21,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 79,
+     "p50_ms": 100.46,
+     "p90_ms": 107.29,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 79,
+     "p50_ms": 0.2,
+     "p90_ms": 0.82,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 79,
+     "p50_ms": 0.26,
+     "p90_ms": 1.36,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 1.8,
+    "redis-cart": 0.6,
+    "emailservice": 0.5,
+    "paymentservice": 0.4,
+    "currencyservice": 49,
+    "productcatalogservice": 0.7,
+    "checkoutservice": 1,
+    "frontend": 4.8,
+    "shippingservice": 0.4
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707650000,
+   "front_p90": 207,
+   "front_err": 0,
+   "n": 379,
+   "checkout_p90": 198,
+   "server": {
+    "frontend": {
+     "calls": 379,
+     "p50_ms": 96.48,
+     "p90_ms": 205.11,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 379,
+     "p50_ms": 0.07,
+     "p90_ms": 0.14,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1216,
+     "p50_ms": 0.07,
+     "p90_ms": 0.2,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 76,
+     "p50_ms": 102.47,
+     "p90_ms": 109.82,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 76,
+     "p50_ms": 0.2,
+     "p90_ms": 0.56,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 76,
+     "p50_ms": 0.22,
+     "p90_ms": 0.75,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 1.6,
+    "redis-cart": 0.5,
+    "emailservice": 0.5,
+    "paymentservice": 0.5,
+    "currencyservice": 49.2,
+    "productcatalogservice": 0.8,
+    "checkoutservice": 0.9,
+    "frontend": 3.9,
+    "shippingservice": 0.5
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707680000,
+   "front_p90": 195,
+   "front_err": 0,
+   "n": 391,
+   "checkout_p90": 195,
+   "server": {
+    "currencyservice": {
+     "calls": 1242,
+     "p50_ms": 0.06,
+     "p90_ms": 0.25,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 391,
+     "p50_ms": 0.07,
+     "p90_ms": 0.16,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 391,
+     "p50_ms": 96.89,
+     "p90_ms": 194.5,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 79,
+     "p50_ms": 0.22,
+     "p90_ms": 0.7,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 79,
+     "p50_ms": 100.8,
+     "p90_ms": 111.77,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 79,
+     "p50_ms": 0.22,
+     "p90_ms": 2.2,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 1.8,
+    "redis-cart": 0.6,
+    "emailservice": 0.5,
+    "paymentservice": 0.6,
+    "currencyservice": 49.2,
+    "productcatalogservice": 0.5,
+    "checkoutservice": 1.7,
+    "frontend": 3.6,
+    "shippingservice": 0.4
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707710000,
+   "front_p90": 193,
+   "front_err": 0,
+   "n": 394,
+   "checkout_p90": 197,
+   "server": {
+    "productcatalogservice": {
+     "calls": 394,
+     "p50_ms": 0.06,
+     "p90_ms": 0.13,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 394,
+     "p50_ms": 94.07,
+     "p90_ms": 190.47,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1267,
+     "p50_ms": 0.04,
+     "p90_ms": 0.16,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 78,
+     "p50_ms": 0.27,
+     "p90_ms": 1,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 78,
+     "p50_ms": 0.21,
+     "p90_ms": 1.26,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 78,
+     "p50_ms": 100.74,
+     "p90_ms": 107.67,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 1.4,
+    "redis-cart": 0.5,
+    "emailservice": 0.5,
+    "paymentservice": 0.6,
+    "currencyservice": 50.6,
+    "productcatalogservice": 0.4,
+    "checkoutservice": 1,
+    "frontend": 3.2,
+    "shippingservice": 0.3
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707740000,
+   "front_p90": 205,
+   "front_err": 0,
+   "n": 375,
+   "checkout_p90": 199,
+   "server": {
+    "currencyservice": {
+     "calls": 1208,
+     "p50_ms": 0.05,
+     "p90_ms": 0.18,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 375,
+     "p50_ms": 0.07,
+     "p90_ms": 0.15,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 375,
+     "p50_ms": 95.6,
+     "p90_ms": 201.95,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 76,
+     "p50_ms": 0.17,
+     "p90_ms": 0.62,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 76,
+     "p50_ms": 0.21,
+     "p90_ms": 0.88,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 76,
+     "p50_ms": 101.65,
+     "p90_ms": 110.06,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "cartservice": 1.9,
+    "redis-cart": 0.6,
+    "emailservice": 0.6,
+    "paymentservice": 0.6,
+    "currencyservice": 50.5,
+    "productcatalogservice": 0.8,
+    "checkoutservice": 1.5,
+    "frontend": 4,
+    "shippingservice": 0.2
+   },
+   "replicas": {
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "currencyservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707770000,
+   "front_p90": 191,
+   "front_err": 0,
+   "n": 397,
+   "checkout_p90": 193,
+   "server": {
+    "productcatalogservice": {
+     "calls": 397,
+     "p50_ms": 0.07,
+     "p90_ms": 0.19,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 397,
+     "p50_ms": 95,
+     "p90_ms": 189.86,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1258,
+     "p50_ms": 0.06,
+     "p90_ms": 0.19,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 79,
+     "p50_ms": 99.11,
+     "p90_ms": 105.6,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 79,
+     "p50_ms": 0.2,
+     "p90_ms": 1.28,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 79,
+     "p50_ms": 0.22,
+     "p90_ms": 0.7,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 49.1,
+    "cartservice": 1.7,
+    "redis-cart": 0.5,
+    "emailservice": 0.4,
+    "paymentservice": 0.3,
+    "productcatalogservice": 0.6,
+    "checkoutservice": 0.8,
+    "frontend": 3.1,
+    "shippingservice": 0.4
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707800000,
+   "front_p90": 195,
+   "front_err": 0,
+   "n": 395,
+   "checkout_p90": 196,
+   "server": {
+    "frontend": {
+     "calls": 395,
+     "p50_ms": 93.06,
+     "p90_ms": 192.13,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1270,
+     "p50_ms": 0.07,
+     "p90_ms": 0.23,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 395,
+     "p50_ms": 0.08,
+     "p90_ms": 0.19,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 79,
+     "p50_ms": 100.15,
+     "p90_ms": 108.83,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 79,
+     "p50_ms": 0.24,
+     "p90_ms": 0.57,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 79,
+     "p50_ms": 0.22,
+     "p90_ms": 1.17,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 49.7,
+    "cartservice": 2.2,
+    "redis-cart": 0.7,
+    "emailservice": 0.7,
+    "paymentservice": 0.4,
+    "productcatalogservice": 0.8,
+    "checkoutservice": 1.6,
+    "frontend": 4.3,
+    "shippingservice": 0.7
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707830000,
+   "front_p90": 202,
+   "front_err": 0,
+   "n": 383,
+   "checkout_p90": 200,
+   "server": {
+    "currencyservice": {
+     "calls": 1200,
+     "p50_ms": 0.07,
+     "p90_ms": 0.24,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 383,
+     "p50_ms": 0.08,
+     "p90_ms": 0.14,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 383,
+     "p50_ms": 99.15,
+     "p90_ms": 199.3,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 73,
+     "p50_ms": 0.26,
+     "p90_ms": 0.76,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 77,
+     "p50_ms": 103.04,
+     "p90_ms": 117.18,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 73,
+     "p50_ms": 0.27,
+     "p90_ms": 1.18,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 49.5,
+    "cartservice": 1.5,
+    "redis-cart": 0.5,
+    "emailservice": 0.2,
+    "paymentservice": 0,
+    "productcatalogservice": 0.7,
+    "checkoutservice": 0,
+    "frontend": 4.6,
+    "shippingservice": 0.3
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707860000,
+   "front_p90": 206,
+   "front_err": 0,
+   "n": 370,
+   "checkout_p90": 200,
+   "server": {
+    "currencyservice": {
+     "calls": 1212,
+     "p50_ms": 0.07,
+     "p90_ms": 0.21,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 78,
+     "p50_ms": 0.24,
+     "p90_ms": 1.28,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 74,
+     "p50_ms": 102.31,
+     "p90_ms": 112.85,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 370,
+     "p50_ms": 0.08,
+     "p90_ms": 0.14,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 370,
+     "p50_ms": 99.52,
+     "p90_ms": 203.35,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 78,
+     "p50_ms": 0.2,
+     "p90_ms": 1.47,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 48.6,
+    "cartservice": 2.1,
+    "redis-cart": 0.5,
+    "emailservice": 0.8,
+    "paymentservice": 0.3,
+    "productcatalogservice": 0.9,
+    "checkoutservice": 1.4,
+    "frontend": 3.6,
+    "shippingservice": 0.2
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707890000,
+   "front_p90": 208,
+   "front_err": 0,
+   "n": 372,
+   "checkout_p90": 201,
+   "server": {
+    "currencyservice": {
+     "calls": 1188,
+     "p50_ms": 0.07,
+     "p90_ms": 0.24,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 371,
+     "p50_ms": 0.08,
+     "p90_ms": 0.15,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 372,
+     "p50_ms": 98.88,
+     "p90_ms": 203.56,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 73,
+     "p50_ms": 0.21,
+     "p90_ms": 0.83,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 73,
+     "p50_ms": 104.2,
+     "p90_ms": 111.81,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 73,
+     "p50_ms": 0.3,
+     "p90_ms": 1.5,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 49.8,
+    "cartservice": 1.5,
+    "redis-cart": 0.6,
+    "emailservice": 0.7,
+    "paymentservice": 3.4,
+    "productcatalogservice": 0.5,
+    "checkoutservice": 1.8,
+    "frontend": 2.7,
+    "shippingservice": 0.5
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707920000,
+   "front_p90": 200,
+   "front_err": 0,
+   "n": 382,
+   "checkout_p90": 200,
+   "server": {
+    "currencyservice": {
+     "calls": 1203,
+     "p50_ms": 0.07,
+     "p90_ms": 0.25,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 382,
+     "p50_ms": 98.35,
+     "p90_ms": 196.41,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 383,
+     "p50_ms": 0.08,
+     "p90_ms": 0.15,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 78,
+     "p50_ms": 102.8,
+     "p90_ms": 111.88,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 78,
+     "p50_ms": 0.25,
+     "p90_ms": 0.8,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 78,
+     "p50_ms": 0.21,
+     "p90_ms": 1.1,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 49,
+    "cartservice": 1.1,
+    "redis-cart": 0.5,
+    "emailservice": 0.2,
+    "paymentservice": 0,
+    "productcatalogservice": 0.7,
+    "checkoutservice": 0,
+    "frontend": 3.7,
+    "shippingservice": 0
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707950000,
+   "front_p90": 206,
+   "front_err": 0,
+   "n": 372,
+   "checkout_p90": 202,
+   "server": {
+    "checkoutservice": {
+     "calls": 73,
+     "p50_ms": 103.23,
+     "p90_ms": 111.9,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 73,
+     "p50_ms": 0.26,
+     "p90_ms": 0.66,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1219,
+     "p50_ms": 0.08,
+     "p90_ms": 0.27,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 372,
+     "p50_ms": 0.09,
+     "p90_ms": 0.18,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 73,
+     "p50_ms": 0.25,
+     "p90_ms": 0.81,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 372,
+     "p50_ms": 99.91,
+     "p90_ms": 203.17,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 49.8,
+    "cartservice": 2,
+    "redis-cart": 0.7,
+    "emailservice": 1.2,
+    "paymentservice": 1.2,
+    "productcatalogservice": 0.7,
+    "checkoutservice": 3,
+    "frontend": 5.1,
+    "shippingservice": 1.1
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796707980000,
+   "front_p90": 192,
+   "front_err": 0,
+   "n": 398,
+   "checkout_p90": 196,
+   "server": {
+    "productcatalogservice": {
+     "calls": 396,
+     "p50_ms": 0.07,
+     "p90_ms": 0.15,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 398,
+     "p50_ms": 94.1,
+     "p90_ms": 190.6,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1257,
+     "p50_ms": 0.05,
+     "p90_ms": 0.2,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 79,
+     "p50_ms": 0.18,
+     "p90_ms": 1.02,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 79,
+     "p50_ms": 100.47,
+     "p90_ms": 109.1,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 79,
+     "p50_ms": 0.19,
+     "p90_ms": 0.67,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 49.7,
+    "cartservice": 0.9,
+    "redis-cart": 0.4,
+    "emailservice": 0.4,
+    "paymentservice": 0.2,
+    "productcatalogservice": 0.3,
+    "checkoutservice": 0.7,
+    "frontend": 2.6,
+    "shippingservice": 0.4
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708010000,
+   "front_p90": 201,
+   "front_err": 0,
+   "n": 377,
+   "checkout_p90": 200,
+   "server": {
+    "frontend": {
+     "calls": 377,
+     "p50_ms": 99.32,
+     "p90_ms": 198.41,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1208,
+     "p50_ms": 0.07,
+     "p90_ms": 0.24,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 379,
+     "p50_ms": 0.09,
+     "p90_ms": 0.18,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 77,
+     "p50_ms": 0.2,
+     "p90_ms": 1.09,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 77,
+     "p50_ms": 0.29,
+     "p90_ms": 0.89,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 77,
+     "p50_ms": 102.54,
+     "p90_ms": 109.68,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 50.1,
+    "cartservice": 1.6,
+    "redis-cart": 0.6,
+    "emailservice": 0.3,
+    "paymentservice": 0,
+    "productcatalogservice": 0.8,
+    "checkoutservice": 0.4,
+    "frontend": 4.4,
+    "shippingservice": 0.7
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708040000,
+   "front_p90": 200,
+   "front_err": 0,
+   "n": 387,
+   "checkout_p90": 200,
+   "server": {
+    "currencyservice": {
+     "calls": 1239,
+     "p50_ms": 0.05,
+     "p90_ms": 0.17,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 387,
+     "p50_ms": 0.07,
+     "p90_ms": 0.16,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 387,
+     "p50_ms": 96.64,
+     "p90_ms": 196.7,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 75,
+     "p50_ms": 104.3,
+     "p90_ms": 112.32,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 75,
+     "p50_ms": 0.17,
+     "p90_ms": 1.94,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 75,
+     "p50_ms": 0.27,
+     "p90_ms": 1.13,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 49.7,
+    "cartservice": 1.8,
+    "redis-cart": 0.6,
+    "emailservice": 0.5,
+    "paymentservice": 0.2,
+    "productcatalogservice": 0.6,
+    "checkoutservice": 0.7,
+    "frontend": 4.3,
+    "shippingservice": 0.6
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708070000,
+   "front_p90": 196,
+   "front_err": 0,
+   "n": 394,
+   "checkout_p90": 195,
+   "server": {
+    "currencyservice": {
+     "calls": 1252,
+     "p50_ms": 0.06,
+     "p90_ms": 0.19,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 394,
+     "p50_ms": 95.02,
+     "p90_ms": 193.77,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 394,
+     "p50_ms": 0.07,
+     "p90_ms": 0.12,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 82,
+     "p50_ms": 99,
+     "p90_ms": 108.12,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 78,
+     "p50_ms": 0.26,
+     "p90_ms": 1.21,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 78,
+     "p50_ms": 0.25,
+     "p90_ms": 0.91,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 49,
+    "cartservice": 1.5,
+    "redis-cart": 0.5,
+    "emailservice": 0.6,
+    "paymentservice": 0.2,
+    "productcatalogservice": 0.6,
+    "checkoutservice": 0.8,
+    "frontend": 4.2,
+    "shippingservice": 0.6
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708100000,
+   "front_p90": 190,
+   "front_err": 0,
+   "n": 395,
+   "checkout_p90": 193,
+   "server": {
+    "frontend": {
+     "calls": 395,
+     "p50_ms": 94.76,
+     "p90_ms": 186.88,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 394,
+     "p50_ms": 0.07,
+     "p90_ms": 0.16,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1267,
+     "p50_ms": 0.05,
+     "p90_ms": 0.18,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 80,
+     "p50_ms": 0.22,
+     "p90_ms": 1.02,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 76,
+     "p50_ms": 101.18,
+     "p90_ms": 108.64,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 80,
+     "p50_ms": 0.18,
+     "p90_ms": 0.72,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 50.7,
+    "cartservice": 1.2,
+    "redis-cart": 0.5,
+    "emailservice": 0.5,
+    "paymentservice": 0.4,
+    "productcatalogservice": 0.6,
+    "checkoutservice": 0.8,
+    "frontend": 3.8,
+    "shippingservice": 0.3
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708130000,
+   "front_p90": 191,
+   "front_err": 0,
+   "n": 404,
+   "checkout_p90": 195,
+   "server": {
+    "emailservice": {
+     "calls": 83,
+     "p50_ms": 0.21,
+     "p90_ms": 0.51,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 405,
+     "p50_ms": 0.07,
+     "p90_ms": 0.17,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 83,
+     "p50_ms": 0.22,
+     "p90_ms": 0.79,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1213,
+     "p50_ms": 0.06,
+     "p90_ms": 0.19,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 83,
+     "p50_ms": 98.39,
+     "p90_ms": 107.32,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 404,
+     "p50_ms": 93.29,
+     "p90_ms": 189.79,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 50.3,
+    "cartservice": 1.5,
+    "redis-cart": 0.6,
+    "emailservice": 0.6,
+    "paymentservice": 0.5,
+    "productcatalogservice": 0.4,
+    "checkoutservice": 1.1,
+    "frontend": 3.6,
+    "shippingservice": 0.3
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708160000,
+   "front_p90": 25,
+   "front_err": 4.64,
+   "n": 474,
+   "checkout_p90": 26,
+   "server": {
+    "frontend": {
+     "calls": 474,
+     "p50_ms": 9.72,
+     "p90_ms": 24.05,
+     "err_pct": 4.64
+    },
+    "currencyservice": {
+     "calls": 1389,
+     "p50_ms": 0.12,
+     "p90_ms": 0.22,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 480,
+     "p50_ms": 0.08,
+     "p90_ms": 0.13,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 86,
+     "p50_ms": 0.16,
+     "p90_ms": 0.27,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 94,
+     "p50_ms": 13.97,
+     "p90_ms": 17.24,
+     "err_pct": 8.51
+    },
+    "emailservice": {
+     "calls": 86,
+     "p50_ms": 0.23,
+     "p90_ms": 0.64,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 9.3,
+    "cartservice": 2.6,
+    "redis-cart": 0.7,
+    "emailservice": 0.7,
+    "paymentservice": 0.3,
+    "productcatalogservice": 0.9,
+    "checkoutservice": 0.7,
+    "frontend": 6,
+    "shippingservice": 0.5
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708190000,
+   "front_p90": 22,
+   "front_err": 0,
+   "n": 480,
+   "checkout_p90": 24,
+   "server": {
+    "productcatalogservice": {
+     "calls": 480,
+     "p50_ms": 0.08,
+     "p90_ms": 0.13,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 480,
+     "p50_ms": 9.07,
+     "p90_ms": 20.63,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1536,
+     "p50_ms": 0.11,
+     "p90_ms": 0.2,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 13.72,
+     "p90_ms": 17.61,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.22,
+     "p90_ms": 0.58,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.17,
+     "p90_ms": 0.25,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 5.5,
+    "cartservice": 1.8,
+    "redis-cart": 0.6,
+    "emailservice": 0.9,
+    "paymentservice": 0.5,
+    "productcatalogservice": 0.7,
+    "checkoutservice": 0.7,
+    "frontend": 4.6,
+    "shippingservice": 0.5
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708220000,
+   "front_p90": 21,
+   "front_err": 0,
+   "n": 484,
+   "checkout_p90": 22,
+   "server": {
+    "frontend": {
+     "calls": 484,
+     "p50_ms": 8.66,
+     "p90_ms": 19.07,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1560,
+     "p50_ms": 0.11,
+     "p90_ms": 0.2,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 484,
+     "p50_ms": 0.09,
+     "p90_ms": 0.13,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.19,
+     "p90_ms": 0.32,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 13.3,
+     "p90_ms": 16.31,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.21,
+     "p90_ms": 0.5,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 3.8,
+    "cartservice": 2.6,
+    "redis-cart": 0.6,
+    "emailservice": 0.9,
+    "paymentservice": 0.5,
+    "productcatalogservice": 0.9,
+    "checkoutservice": 1.7,
+    "frontend": 5.3,
+    "shippingservice": 0.9
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708250000,
+   "front_p90": 19,
+   "front_err": 0,
+   "n": 486,
+   "checkout_p90": 21,
+   "server": {
+    "productcatalogservice": {
+     "calls": 486,
+     "p50_ms": 0.07,
+     "p90_ms": 0.11,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1542,
+     "p50_ms": 0.06,
+     "p90_ms": 0.13,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 486,
+     "p50_ms": 6.96,
+     "p90_ms": 16.68,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 98,
+     "p50_ms": 12.16,
+     "p90_ms": 16.75,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 98,
+     "p50_ms": 0.15,
+     "p90_ms": 0.4,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 98,
+     "p50_ms": 0.19,
+     "p90_ms": 0.49,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 2.9,
+    "cartservice": 1.8,
+    "redis-cart": 0.6,
+    "emailservice": 0.9,
+    "paymentservice": 5.6,
+    "productcatalogservice": 0.6,
+    "checkoutservice": 1.5,
+    "frontend": 3.1,
+    "shippingservice": 0.3
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708280000,
+   "front_p90": 20,
+   "front_err": 0,
+   "n": 484,
+   "checkout_p90": 24,
+   "server": {
+    "currencyservice": {
+     "calls": 1542,
+     "p50_ms": 0.06,
+     "p90_ms": 0.14,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 484,
+     "p50_ms": 8.27,
+     "p90_ms": 18.85,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 484,
+     "p50_ms": 0.07,
+     "p90_ms": 0.13,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 14.22,
+     "p90_ms": 18.39,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.23,
+     "p90_ms": 0.83,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.15,
+     "p90_ms": 0.3,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 3.5,
+    "cartservice": 2,
+    "redis-cart": 0.6,
+    "emailservice": 0.9,
+    "paymentservice": 0.4,
+    "productcatalogservice": 0.7,
+    "checkoutservice": 1.4,
+    "frontend": 4.5,
+    "shippingservice": 0.5
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708310000,
+   "front_p90": 23,
+   "front_err": 0,
+   "n": 480,
+   "checkout_p90": 27,
+   "server": {
+    "productcatalogservice": {
+     "calls": 480,
+     "p50_ms": 0.09,
+     "p90_ms": 0.13,
+     "err_pct": 0
+    },
+    "frontend": {
+     "calls": 480,
+     "p50_ms": 9.49,
+     "p90_ms": 21.42,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1536,
+     "p50_ms": 0.08,
+     "p90_ms": 0.17,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.18,
+     "p90_ms": 0.3,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.22,
+     "p90_ms": 0.7,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 16.06,
+     "p90_ms": 20.22,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 5.2,
+    "cartservice": 4,
+    "redis-cart": 0.6,
+    "emailservice": 1.3,
+    "paymentservice": 0.7,
+    "productcatalogservice": 1,
+    "checkoutservice": 1.8,
+    "frontend": 6.5,
+    "shippingservice": 0.5
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708340000,
+   "front_p90": 21,
+   "front_err": 0,
+   "n": 482,
+   "checkout_p90": 24,
+   "server": {
+    "frontend": {
+     "calls": 482,
+     "p50_ms": 8.82,
+     "p90_ms": 19.25,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1538,
+     "p50_ms": 0.07,
+     "p90_ms": 0.16,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 482,
+     "p50_ms": 0.08,
+     "p90_ms": 0.13,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 98,
+     "p50_ms": 0.17,
+     "p90_ms": 0.34,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 98,
+     "p50_ms": 0.22,
+     "p90_ms": 0.52,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 98,
+     "p50_ms": 13.82,
+     "p90_ms": 19.45,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 7.5,
+    "cartservice": 1.4,
+    "redis-cart": 0.5,
+    "emailservice": 0.6,
+    "paymentservice": 0.5,
+    "productcatalogservice": 0.7,
+    "checkoutservice": 0.5,
+    "frontend": 3.9,
+    "shippingservice": 0.4
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708370000,
+   "front_p90": 20,
+   "front_err": 0,
+   "n": 490,
+   "checkout_p90": 22,
+   "server": {
+    "frontend": {
+     "calls": 490,
+     "p50_ms": 7.7,
+     "p90_ms": 18.24,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1588,
+     "p50_ms": 0.05,
+     "p90_ms": 0.12,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 490,
+     "p50_ms": 0.05,
+     "p90_ms": 0.11,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 98,
+     "p50_ms": 0.15,
+     "p90_ms": 0.3,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 98,
+     "p50_ms": 13.08,
+     "p90_ms": 17.55,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 98,
+     "p50_ms": 0.21,
+     "p90_ms": 0.64,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 2.6,
+    "cartservice": 1.7,
+    "redis-cart": 0.5,
+    "emailservice": 0.7,
+    "paymentservice": 0.3,
+    "productcatalogservice": 0.6,
+    "checkoutservice": 0.9,
+    "frontend": 3.6,
+    "shippingservice": 0.4
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  },
+  {
+   "from": 1796708400000,
+   "front_p90": 18,
+   "front_err": 0,
+   "n": 484,
+   "checkout_p90": 19,
+   "server": {
+    "frontend": {
+     "calls": 484,
+     "p50_ms": 7.89,
+     "p90_ms": 16.5,
+     "err_pct": 0
+    },
+    "productcatalogservice": {
+     "calls": 484,
+     "p50_ms": 0.05,
+     "p90_ms": 0.12,
+     "err_pct": 0
+    },
+    "checkoutservice": {
+     "calls": 96,
+     "p50_ms": 12.11,
+     "p90_ms": 14.71,
+     "err_pct": 0
+    },
+    "paymentservice": {
+     "calls": 96,
+     "p50_ms": 0.15,
+     "p90_ms": 0.49,
+     "err_pct": 0
+    },
+    "currencyservice": {
+     "calls": 1540,
+     "p50_ms": 0.04,
+     "p90_ms": 0.12,
+     "err_pct": 0
+    },
+    "emailservice": {
+     "calls": 96,
+     "p50_ms": 0.19,
+     "p90_ms": 0.54,
+     "err_pct": 0
+    }
+   },
+   "cpu": {
+    "currencyservice": 2.1,
+    "cartservice": 1.9,
+    "redis-cart": 0.6,
+    "emailservice": 0.8,
+    "paymentservice": 0.3,
+    "productcatalogservice": 0.6,
+    "checkoutservice": 1.1,
+    "frontend": 3,
+    "shippingservice": 0.4
+   },
+   "replicas": {
+    "currencyservice": 2,
+    "cartservice": 1,
+    "redis-cart": 1,
+    "emailservice": 1,
+    "paymentservice": 1,
+    "productcatalogservice": 1,
+    "checkoutservice": 1,
+    "frontend": 1,
+    "shippingservice": 1
+   }
+  }
+ ],
+ "case": {
+  "id": "live_runaway_ai_202612080522",
+  "system": "online-boutique",
+  "source": "실제 환경 (docker compose, 직접 실행)",
+  "label": {
+   "service": "currencyservice",
+   "fault": "cpu"
+  },
+  "inject_time": 1796707612,
+  "t0": 1796707410,
+  "bucket_s": 30,
+  "n": 10,
+  "services": {
+   "cartservice": {
+    "cpu": [
+     1.29,
+     1.95,
+     1.99,
+     1.55,
+     2.03,
+     2.16,
+     1.15,
+     1.78,
+     1.6,
+     1.78
+    ],
+    "mem_mb": [
+     38.6,
+     40.28,
+     39.81,
+     39.88,
+     41.69,
+     40.94,
+     41.61,
+     40.95,
+     41.35,
+     40.71
+    ],
+    "rps": [
+     19.2,
+     19.2,
+     19.2,
+     19.33,
+     19.4,
+     19.3,
+     18.37,
+     15.57,
+     15.17,
+     15.57
+    ],
+    "p90_ms": [
+     2.14,
+     1.8,
+     2.14,
+     1.82,
+     2.02,
+     1.93,
+     3.06,
+     5.43,
+     6.21,
+     5.82
+    ],
+    "replicas": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   "redis": {
+    "cpu": [
+     0.47,
+     0.62,
+     0.66,
+     0.56,
+     0.58,
+     0.6,
+     0.51,
+     0.56,
+     0.53,
+     0.61
+    ],
+    "mem_mb": [
+     4,
+     4.25,
+     4.49,
+     4.51,
+     4.49,
+     4.25,
+     4.24,
+     4.48,
+     4.02,
+     4.48
+    ],
+    "rps": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "replicas": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   "emailservice": {
+    "cpu": [
+     0.83,
+     0.15,
+     0.16,
+     0.15,
+     0.72,
+     0.95,
+     0.5,
+     0.46,
+     0.54,
+     0.53
+    ],
+    "mem_mb": [
+     38.86,
+     38.87,
+     36.12,
+     35.88,
+     35.9,
+     36.6,
+     35.9,
+     35.9,
+     35.9,
+     36.36
+    ],
+    "rps": [
+     3.2,
+     3.2,
+     3.2,
+     3.2,
+     3.2,
+     3.2,
+     3.03,
+     2.63,
+     2.53,
+     2.63
+    ],
+    "p90_ms": [
+     0.76,
+     0.81,
+     0.73,
+     0.51,
+     0.67,
+     0.59,
+     0.68,
+     0.82,
+     0.56,
+     0.7
+    ],
+    "replicas": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   "paymentservice": {
+    "cpu": [
+     0.01,
+     0,
+     0.01,
+     0.5,
+     0.58,
+     0.54,
+     0.2,
+     0.35,
+     0.48,
+     0.57
+    ],
+    "mem_mb": [
+     41.87,
+     43.14,
+     43.82,
+     45.55,
+     46.41,
+     46.14,
+     48.23,
+     48.55,
+     49.25,
+     48.8
+    ],
+    "rps": [
+     3.2,
+     3.2,
+     3.2,
+     3.2,
+     3.2,
+     3.2,
+     3.03,
+     2.63,
+     2.53,
+     2.63
+    ],
+    "p90_ms": [
+     0.23,
+     0.28,
+     0.34,
+     0.25,
+     0.3,
+     0.37,
+     0.46,
+     1.36,
+     0.75,
+     2.2
+    ],
+    "replicas": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   "currencyservice": {
+    "cpu": [
+     1.4,
+     4.93,
+     4.61,
+     1.84,
+     2.41,
+     2.72,
+     50.66,
+     49.01,
+     49.15,
+     49.21
+    ],
+    "mem_mb": [
+     73.6,
+     81.54,
+     81.61,
+     81.66,
+     81.71,
+     82.1,
+     104.7,
+     106.7,
+     107.3,
+     107
+    ],
+    "rps": [
+     51.2,
+     51.2,
+     51.2,
+     52.53,
+     52.13,
+     51.33,
+     48.43,
+     41.53,
+     40.53,
+     41.4
+    ],
+    "p90_ms": [
+     0.14,
+     0.16,
+     0.17,
+     0.14,
+     0.14,
+     0.17,
+     0.19,
+     0.21,
+     0.2,
+     0.25
+    ],
+    "replicas": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   "productcatalogservice": {
+    "cpu": [
+     0.57,
+     0.98,
+     1.31,
+     1.18,
+     0.63,
+     1.16,
+     0.47,
+     0.74,
+     0.78,
+     0.53
+    ],
+    "mem_mb": [
+     8.92,
+     9.82,
+     9.79,
+     9.73,
+     9.34,
+     9.74,
+     9.8,
+     9.93,
+     9.47,
+     9.51
+    ],
+    "rps": [
+     16,
+     16,
+     16,
+     16.13,
+     16.2,
+     16.1,
+     15.33,
+     12.93,
+     12.63,
+     13.03
+    ],
+    "p90_ms": [
+     0.12,
+     0.13,
+     0.16,
+     0.11,
+     0.13,
+     0.14,
+     0.15,
+     0.2,
+     0.14,
+     0.16
+    ],
+    "replicas": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   "checkoutservice": {
+    "cpu": [
+     0,
+     0,
+     0,
+     0,
+     1.88,
+     1.87,
+     0.56,
+     1.02,
+     0.9,
+     1.68
+    ],
+    "mem_mb": [
+     10.61,
+     12.69,
+     11.05,
+     9.88,
+     10.5,
+     11.11,
+     12.63,
+     11.03,
+     11.9,
+     10.45
+    ],
+    "rps": [
+     3.2,
+     3.2,
+     3.2,
+     3.2,
+     3.2,
+     3.2,
+     3.03,
+     2.63,
+     2.53,
+     2.63
+    ],
+    "p90_ms": [
+     24.08,
+     20.29,
+     21.1,
+     14.62,
+     15.85,
+     17.77,
+     96.89,
+     107.29,
+     109.82,
+     111.77
+    ],
+    "replicas": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   "frontend": {
+    "cpu": [
+     3.61,
+     6.28,
+     6.3,
+     4.05,
+     3.05,
+     3.82,
+     3.38,
+     4.81,
+     3.88,
+     3.55
+    ],
+    "mem_mb": [
+     12.51,
+     11.73,
+     12.16,
+     12.52,
+     12.02,
+     12.5,
+     13.17,
+     12.79,
+     13.19,
+     12.79
+    ],
+    "rps": [
+     16,
+     16,
+     16,
+     16.13,
+     16.2,
+     16.1,
+     15.33,
+     12.93,
+     12.63,
+     13.03
+    ],
+    "p90_ms": [
+     27,
+     20,
+     22,
+     18,
+     19,
+     21,
+     102,
+     198,
+     207,
+     195
+    ],
+    "replicas": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   "shippingservice": {
+    "cpu": [
+     0.39,
+     0.82,
+     0,
+     0.39,
+     0.43,
+     0,
+     0.57,
+     0.43,
+     0.54,
+     0.41
+    ],
+    "mem_mb": [
+     7.84,
+     8.17,
+     8.22,
+     7.98,
+     8.9,
+     8.12,
+     8.34,
+     8.68,
+     8.37,
+     7.91
+    ],
+    "rps": [
+     9.6,
+     9.6,
+     9.6,
+     9.6,
+     9.6,
+     9.6,
+     9.2,
+     7.83,
+     7.6,
+     7.87
+    ],
+    "p90_ms": [
+     1.96,
+     1.24,
+     1.14,
+     1.28,
+     1.14,
+     1.16,
+     3.01,
+     3,
+     3.69,
+     2.68
+    ],
+    "replicas": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  "traces": {
+   "cartservice": {
+    "calls": [
+     576,
+     576,
+     576,
+     580,
+     582,
+     579,
+     551,
+     467,
+     455,
+     467
+    ],
+    "err_pct": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "p90_ms": [
+     2.14,
+     1.8,
+     2.14,
+     1.82,
+     2.02,
+     1.93,
+     3.06,
+     5.43,
+     6.21,
+     5.82
+    ]
+   },
+   "emailservice": {
+    "calls": [
+     96,
+     96,
+     96,
+     96,
+     96,
+     96,
+     91,
+     79,
+     76,
+     79
+    ],
+    "err_pct": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "p90_ms": [
+     0.76,
+     0.81,
+     0.73,
+     0.51,
+     0.67,
+     0.59,
+     0.68,
+     0.82,
+     0.56,
+     0.7
+    ]
+   },
+   "paymentservice": {
+    "calls": [
+     96,
+     96,
+     96,
+     96,
+     96,
+     96,
+     91,
+     79,
+     76,
+     79
+    ],
+    "err_pct": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "p90_ms": [
+     0.23,
+     0.28,
+     0.34,
+     0.25,
+     0.3,
+     0.37,
+     0.46,
+     1.36,
+     0.75,
+     2.2
+    ]
+   },
+   "currencyservice": {
+    "calls": [
+     1536,
+     1536,
+     1536,
+     1576,
+     1564,
+     1540,
+     1453,
+     1246,
+     1216,
+     1242
+    ],
+    "err_pct": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "p90_ms": [
+     0.14,
+     0.16,
+     0.17,
+     0.14,
+     0.14,
+     0.17,
+     0.19,
+     0.21,
+     0.2,
+     0.25
+    ]
+   },
+   "productcatalogservice": {
+    "calls": [
+     480,
+     480,
+     480,
+     484,
+     486,
+     483,
+     460,
+     388,
+     379,
+     391
+    ],
+    "err_pct": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "p90_ms": [
+     0.12,
+     0.13,
+     0.16,
+     0.11,
+     0.13,
+     0.14,
+     0.15,
+     0.2,
+     0.14,
+     0.16
+    ]
+   },
+   "checkoutservice": {
+    "calls": [
+     96,
+     96,
+     96,
+     96,
+     96,
+     96,
+     91,
+     79,
+     76,
+     79
+    ],
+    "err_pct": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "p90_ms": [
+     24.08,
+     20.29,
+     21.1,
+     14.62,
+     15.85,
+     17.77,
+     96.89,
+     107.29,
+     109.82,
+     111.77
+    ]
+   },
+   "frontend": {
+    "calls": [
+     480,
+     480,
+     480,
+     484,
+     486,
+     483,
+     460,
+     388,
+     379,
+     391
+    ],
+    "err_pct": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "p90_ms": [
+     27,
+     20,
+     22,
+     18,
+     19,
+     21,
+     102,
+     198,
+     207,
+     195
+    ]
+   },
+   "shippingservice": {
+    "calls": [
+     288,
+     288,
+     288,
+     288,
+     288,
+     288,
+     276,
+     235,
+     228,
+     236
+    ],
+    "err_pct": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "p90_ms": [
+     1.96,
+     1.24,
+     1.14,
+     1.28,
+     1.14,
+     1.16,
+     3.01,
+     3,
+     3.69,
+     2.68
+    ]
+   }
+  },
+  "edges": [
+   {
+    "from": "frontend",
+    "to": "currencyservice",
+    "calls": 12996,
+    "p90_ms_before": 1.95,
+    "p90_ms_after": 86.11,
+    "err_pct_after": 0
+   },
+   {
+    "from": "frontend",
+    "to": "shippingservice",
+    "calls": 807,
+    "p90_ms_before": 1.16,
+    "p90_ms_after": 3,
+    "err_pct_after": 0
+   },
+   {
+    "from": "frontend",
+    "to": "productcatalogservice",
+    "calls": 3241,
+    "p90_ms_before": 1.06,
+    "p90_ms_after": 2.26,
+    "err_pct_after": 0
+   },
+   {
+    "from": "frontend",
+    "to": "recommendationservice",
+    "calls": 2428,
+    "p90_ms_before": 0.03,
+    "p90_ms_after": 0.04,
+    "err_pct_after": 100
+   },
+   {
+    "from": "frontend",
+    "to": "cartservice",
+    "calls": 3238,
+    "p90_ms_before": 2.02,
+    "p90_ms_after": 5.82,
+    "err_pct_after": 0
+   },
+   {
+    "from": "frontend",
+    "to": "adservice",
+    "calls": 1625,
+    "p90_ms_before": 0.02,
+    "p90_ms_after": 0.03,
+    "err_pct_after": 100
+   },
+   {
+    "from": "checkoutservice",
+    "to": "productcatalogservice",
+    "calls": 810,
+    "p90_ms_before": 1.03,
+    "p90_ms_after": 1.53,
+    "err_pct_after": 0
+   },
+   {
+    "from": "checkoutservice",
+    "to": "cartservice",
+    "calls": 1620,
+    "p90_ms_before": 1.88,
+    "p90_ms_after": 4.2,
+    "err_pct_after": 0
+   },
+   {
+    "from": "checkoutservice",
+    "to": "shippingservice",
+    "calls": 1620,
+    "p90_ms_before": 1.13,
+    "p90_ms_after": 2.38,
+    "err_pct_after": 0
+   },
+   {
+    "from": "frontend",
+    "to": "checkoutservice",
+    "calls": 810,
+    "p90_ms_before": 21.03,
+    "p90_ms_after": 111.11,
+    "err_pct_after": 0
+   },
+   {
+    "from": "checkoutservice",
+    "to": "emailservice",
+    "calls": 810,
+    "p90_ms_before": 3.98,
+    "p90_ms_after": 5.51,
+    "err_pct_after": 0
+   },
+   {
+    "from": "checkoutservice",
+    "to": "paymentservice",
+    "calls": 810,
+    "p90_ms_before": 3.9,
+    "p90_ms_after": 5.63,
+    "err_pct_after": 0
+   }
+  ],
+  "logs": {
+   "cartservice": {
+    "count": [
+     576,
+     576,
+     576,
+     580,
+     582,
+     579,
+     551,
+     467,
+     455,
+     467
+    ],
+    "template_changes": [
+     {
+      "template": "GetCartAsync called with userId=<id>",
+      "per_min_before": 772,
+      "per_min_after": 617.33
+     },
+     {
+      "template": "EmptyCartAsync called with userId=<id>",
+      "per_min_before": 192,
+      "per_min_after": 156
+     },
+     {
+      "template": "AddItemAsync called with userId=<id>, productId=LSNPSXUNUM, quantity=N",
+      "per_min_before": 28,
+      "per_min_after": 18
+     },
+     {
+      "template": "AddItemAsync called with userId=<id>, productId=NYMWWNNNNO, quantity=N",
+      "per_min_before": 21,
+      "per_min_after": 11.33
+     },
+     {
+      "template": "AddItemAsync called with userId=<id>, productId=OLJCESPCNZ, quantity=N",
+      "per_min_before": 24.33,
+      "per_min_after": 16
+     },
+     {
+      "template": "AddItemAsync called with userId=<id>, productId=NVCHSJNUP, quantity=N",
+      "per_min_before": 22,
+      "per_min_after": 15.33
+     }
+    ],
+    "error_lines": []
+   },
+   "redis": {
+    "count": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     5,
+     0
+    ],
+    "template_changes": [
+     {
+      "template": "N:M N Dec N N:N:N * N changes in N seconds. Saving...",
+      "per_min_before": 0,
+      "per_min_after": 0.67
+     },
+     {
+      "template": "N:M N Dec N N:N:N * Background saving started by pid N",
+      "per_min_before": 0,
+      "per_min_after": 0.67
+     },
+     {
+      "template": "N:C N Dec N N:N:N * DB saved on disk",
+      "per_min_before": 0,
+      "per_min_after": 0.67
+     },
+     {
+      "template": "N:C N Dec N N:N:N * Fork CoW for RDB: current N MB, peak N MB, average N MB",
+      "per_min_before": 0,
+      "per_min_after": 0.67
+     },
+     {
+      "template": "N:M N Dec N N:N:N * Background saving terminated with success",
+      "per_min_before": 0,
+      "per_min_after": 0.67
+     }
+    ],
+    "error_lines": []
+   },
+   "emailservice": {
+    "count": [
+     96,
+     96,
+     96,
+     96,
+     96,
+     96,
+     91,
+     79,
+     76,
+     79
+    ],
+    "template_changes": [
+     {
+      "template": "A request to send order confirmation email to someone@example.com has been received.",
+      "per_min_before": 192,
+      "per_min_after": 156
+     }
+    ],
+    "error_lines": []
+   },
+   "paymentservice": {
+    "count": [
+     192,
+     192,
+     192,
+     192,
+     192,
+     192,
+     182,
+     158,
+     152,
+     158
+    ],
+    "template_changes": [
+     {
+      "template": "PaymentService#Charge invoked with request {\"…\":{\"…\":\"…\",\"…\":\"…\",\"…\":N},\"…\":{\"…\":\"…\",\"…\":N,\"…\":N,\"…\":N}}",
+      "per_min_before": 192,
+      "per_min_after": 156
+     },
+     {
+      "template": "Transaction processed: visa ending N     Amount: USDN",
+      "per_min_before": 192,
+      "per_min_after": 156
+     }
+    ],
+    "error_lines": []
+   },
+   "currencyservice": {
+    "count": [
+     1728,
+     1728,
+     1728,
+     1768,
+     1756,
+     1732,
+     1635,
+     1404,
+     1368,
+     1400
+    ],
+    "template_changes": [
+     {
+      "template": "conversion request successful",
+      "per_min_before": 2708,
+      "per_min_after": 2164.67
+     },
+     {
+      "template": "Getting supported currencies...",
+      "per_min_before": 772,
+      "per_min_after": 616.67
+     }
+    ],
+    "error_lines": []
+   },
+   "productcatalogservice": {
+    "count": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "template_changes": [],
+    "error_lines": []
+   },
+   "checkoutservice": {
+    "count": [
+     288,
+     288,
+     288,
+     288,
+     288,
+     288,
+     273,
+     237,
+     228,
+     237
+    ],
+    "template_changes": [
+     {
+      "template": "[PlaceOrder] user_id=\"…\" user_currency=\"…\"",
+      "per_min_before": 192,
+      "per_min_after": 156
+     },
+     {
+      "template": "payment went through (transaction_id: <id>)",
+      "per_min_before": 192,
+      "per_min_after": 156
+     },
+     {
+      "template": "order confirmation email sent to \"…\"",
+      "per_min_before": 192,
+      "per_min_after": 156
+     }
+    ],
+    "error_lines": []
+   },
+   "frontend": {
+    "count": [
+     2112,
+     2112,
+     2112,
+     2136,
+     2144,
+     2125,
+     2015,
+     1710,
+     1669,
+     1709
+    ],
+    "template_changes": [
+     {
+      "template": "request complete",
+      "per_min_before": 964.33,
+      "per_min_after": 768.67
+     },
+     {
+      "template": "request started",
+      "per_min_before": 964.33,
+      "per_min_after": 772
+     },
+     {
+      "template": "failed to retrieve ads",
+      "per_min_before": 388,
+      "per_min_after": 307.33
+     },
+     {
+      "template": "failed to get product recommendations",
+      "per_min_before": 386,
+      "per_min_after": 306.67
+     },
+     {
+      "template": "adding to cart",
+      "per_min_before": 192.33,
+      "per_min_after": 152.67
+     },
+     {
+      "template": "home",
+      "per_min_before": 194,
+      "per_min_after": 154.67
+     }
+    ],
+    "error_lines": [
+     "failed to get product recommendations",
+     "failed to retrieve ads"
+    ]
+   },
+   "shippingservice": {
+    "count": [
+     576,
+     576,
+     576,
+     576,
+     576,
+     576,
+     552,
+     470,
+     456,
+     472
+    ],
+    "template_changes": [
+     {
+      "template": "[GetQuote] received request",
+      "per_min_before": 384,
+      "per_min_after": 310
+     },
+     {
+      "template": "[GetQuote] completed request",
+      "per_min_before": 384,
+      "per_min_after": 310
+     },
+     {
+      "template": "[ShipOrder] received request",
+      "per_min_before": 192,
+      "per_min_after": 156
+     },
+     {
+      "template": "[ShipOrder] completed request",
+      "per_min_before": 192,
+      "per_min_after": 156
+     }
+    ],
+    "error_lines": []
+   }
+  }
+ },
+ "episode": {
+  "id": "live_runaway_ai_202612080522",
+  "title": "환율 서비스 CPU 폭주 (실제 환경)",
+  "meta": {
+   "env": "prod",
+   "maintenance": false,
+   "test": false,
+   "deploys": [],
+   "dropMetrics": [],
+   "extraCause": null,
+   "urgencyText": "장애가 난 지 몇 분밖에 안 돼서 1시간 내 한계 도달을 계산할 수 없음 → 판단 불가 항목은 있음으로 간주"
+  },
+  "truth": {
+   "root": "currencyservice",
+   "cause": "cpu",
+   "verdict": "즉시 호출",
+   "incident": true
+  },
+  "alerts": [
+   {
+    "status": "firing",
+    "labels": {
+     "alertname": "HighLatency",
+     "service": "checkoutservice",
+     "env": "prod",
+     "severity": "critical",
+     "source": "rcaeval-re2"
+    },
+    "annotations": {
+     "summary": "checkoutservice HighLatency: 107.29ms (p90 ≥ 장애 전 중앙값 20.3ms × 3)",
+     "value": 107.29,
+     "unit": "ms"
+    },
+    "startsAt": "2026-12-08T05:27:00.000Z",
+    "firedAt": "2026-12-08T05:27:00.000Z",
+    "bucket": 7,
+    "caseId": "live_runaway_ai_202612080522",
+    "id": "live_runaway_ai_202612080522#0"
+   },
+   {
+    "status": "firing",
+    "labels": {
+     "alertname": "CPUHigh",
+     "service": "currencyservice",
+     "env": "prod",
+     "severity": "warning",
+     "source": "rcaeval-re2"
+    },
+    "annotations": {
+     "summary": "currencyservice CPUHigh: 49.01% (CPU ≥ 평소 2.7 × 3)",
+     "value": 49.01,
+     "unit": "%"
+    },
+    "startsAt": "2026-12-08T05:27:00.000Z",
+    "firedAt": "2026-12-08T05:27:00.000Z",
+    "bucket": 7,
+    "caseId": "live_runaway_ai_202612080522",
+    "id": "live_runaway_ai_202612080522#1"
+   },
+   {
+    "status": "firing",
+    "labels": {
+     "alertname": "HighLatency",
+     "service": "frontend",
+     "env": "prod",
+     "severity": "critical",
+     "source": "rcaeval-re2"
+    },
+    "annotations": {
+     "summary": "frontend HighLatency: 198ms (p90 ≥ 장애 전 중앙값 21.0ms × 3)",
+     "value": 198,
+     "unit": "ms"
+    },
+    "startsAt": "2026-12-08T05:27:00.000Z",
+    "firedAt": "2026-12-08T05:27:00.000Z",
+    "bucket": 7,
+    "caseId": "live_runaway_ai_202612080522",
+    "id": "live_runaway_ai_202612080522#2"
+   }
+  ]
+ },
+ "judged": {
+  "model": "gemini-3.5-flash-lite",
+  "verdict": "즉시 호출",
+  "llmVerdict": "즉시 호출",
+  "floorNote": "규칙 하한선과 일치",
+  "root": "currencyservice",
+  "owner": "플랫폼팀 온콜",
+  "rootEvidence": "get_metrics 및 get_trace_calls 결과 currencyservice의 CPU가 50.66%로 급증하고 frontend에서 currencyservice 호출 지연이 크게 증가함(p90: 1.95ms → 86.11ms)",
+  "checklist": {
+   "user_impact": {
+    "present": true,
+    "evidence": "frontend p90 응답 시간이 장애 전 중앙값의 9배 이상(207ms)으로 증가함"
+   },
+   "urgency": {
+    "present": true,
+    "evidence": "CPU High 및 지연 전파로 서비스 품질 저하가 지속됨"
+   },
+   "actionability": {
+    "present": true,
+    "evidence": "런북에 스케일아웃 조치가 허용되어 있음"
+   }
+  },
+  "action": {
+   "expected_effect": "CPU 사용률 안정화 및 트래픽 처리 지연 해소",
+   "type": "scaleout",
+   "reason": "currencyservice의 CPU가 평소 대비 높게 치솟았고(50.66%) 이를 처리하기 위한 스케일아웃 조치가 적절함"
+  },
+  "fallback": "restart",
+  "summary": "currencyservice CPU 급증 및 지연으로 인해 상위 서비스인 frontend와 checkoutservice에 고지연 알람 발생",
+  "rule": {
+   "ignore": false,
+   "impact": true,
+   "missing": false,
+   "impactText": "사용자 영향 알람: checkout HighLatency 1건, frontend HighLatency 1건",
+   "urgencyText": "장애가 난 지 몇 분밖에 안 돼서 1시간 내 한계 도달을 계산할 수 없음 → 판단 불가 항목은 있음으로 간주",
+   "floor": "즉시 호출"
+  },
+  "groups": [
+   {
+    "service": "checkoutservice",
+    "kinds": [
+     "HighLatency"
+    ],
+    "count": 1
+   },
+   {
+    "service": "currencyservice",
+    "kinds": [
+     "CPUHigh"
+    ],
+    "count": 1
+   },
+   {
+    "service": "frontend",
+    "kinds": [
+     "HighLatency"
+    ],
+    "count": 1
+   }
+  ],
+  "calls": [
+   {
+    "name": "list_alerts",
+    "input": {},
+    "output": {
+     "window": "장애 전후 24분",
+     "groups": [
+      {
+       "service": "checkoutservice",
+       "env": "prod",
+       "alert_types": [
+        "HighLatency"
+       ],
+       "count": 1,
+       "first_fired_kst": "14:27",
+       "sample": "checkoutservice HighLatency: 107.29ms (p90 ≥ 장애 전 중앙값 20.3ms × 3)"
+      },
+      {
+       "service": "currencyservice",
+       "env": "prod",
+       "alert_types": [
+        "CPUHigh"
+       ],
+       "count": 1,
+       "first_fired_kst": "14:27",
+       "sample": "currencyservice CPUHigh: 49.01% (CPU ≥ 평소 2.7 × 3)"
+      },
+      {
+       "service": "frontend",
+       "env": "prod",
+       "alert_types": [
+        "HighLatency"
+       ],
+       "count": 1,
+       "first_fired_kst": "14:27",
+       "sample": "frontend HighLatency: 198ms (p90 ≥ 장애 전 중앙값 21.0ms × 3)"
+      }
+     ]
+    }
+   },
+   {
+    "name": "get_metrics",
+    "input": {
+     "service": "frontend"
+    },
+    "output": {
+     "service": "frontend",
+     "compare": "장애 전 중앙값 → 최근 최대값",
+     "p90_latency_ms": [
+      21,
+      207
+     ],
+     "error_rate_pct_from_traces": [
+      0,
+      0
+     ],
+     "cpu_pct": [
+      4.05,
+      4.81
+     ],
+     "memory_mb": [
+      12.5,
+      13.19
+     ],
+     "sockets": "수집 안 됨",
+     "requests_per_s": [
+      16.1,
+      13.03
+     ]
+    }
+   },
+   {
+    "name": "get_metrics",
+    "input": {
+     "service": "checkoutservice"
+    },
+    "output": {
+     "service": "checkoutservice",
+     "compare": "장애 전 중앙값 → 최근 최대값",
+     "p90_latency_ms": [
+      20.29,
+      111.77
+     ],
+     "error_rate_pct_from_traces": [
+      0,
+      0
+     ],
+     "cpu_pct": [
+      0,
+      1.68
+     ],
+     "memory_mb": [
+      11.05,
+      12.63
+     ],
+     "sockets": "수집 안 됨",
+     "requests_per_s": [
+      3.2,
+      2.63
+     ]
+    }
+   },
+   {
+    "name": "get_metrics",
+    "input": {
+     "service": "currencyservice"
+    },
+    "output": {
+     "service": "currencyservice",
+     "compare": "장애 전 중앙값 → 최근 최대값",
+     "p90_latency_ms": [
+      0.16,
+      0.25
+     ],
+     "error_rate_pct_from_traces": [
+      0,
+      0
+     ],
+     "cpu_pct": [
+      2.72,
+      50.66
+     ],
+     "memory_mb": [
+      81.66,
+      107.3
+     ],
+     "sockets": "수집 안 됨",
+     "requests_per_s": [
+      51.33,
+      41.53
+     ]
+    }
+   },
+   {
+    "name": "get_trace_calls",
+    "input": {
+     "service": "frontend"
+    },
+    "output": {
+     "service": "frontend",
+     "calls": [
+      {
+       "direction": "frontend → currencyservice (호출함)",
+       "p90_ms_before": 1.95,
+       "p90_ms_after": 86.11,
+       "error_pct_after": 0
+      },
+      {
+       "direction": "frontend → shippingservice (호출함)",
+       "p90_ms_before": 1.16,
+       "p90_ms_after": 3,
+       "error_pct_after": 0
+      },
+      {
+       "direction": "frontend → productcatalogservice (호출함)",
+       "p90_ms_before": 1.06,
+       "p90_ms_after": 2.26,
+       "error_pct_after": 0
+      },
+      {
+       "direction": "frontend → recommendationservice (호출함)",
+       "p90_ms_before": 0.03,
+       "p90_ms_after": 0.04,
+       "error_pct_after": 100
+      },
+      {
+       "direction": "frontend → cartservice (호출함)",
+       "p90_ms_before": 2.02,
+       "p90_ms_after": 5.82,
+       "error_pct_after": 0
+      },
+      {
+       "direction": "frontend → adservice (호출함)",
+       "p90_ms_before": 0.02,
+       "p90_ms_after": 0.03,
+       "error_pct_after": 100
+      },
+      {
+       "direction": "frontend → checkoutservice (호출함)",
+       "p90_ms_before": 21.03,
+       "p90_ms_after": 111.11,
+       "error_pct_after": 0
+      }
+     ]
+    }
+   },
+   {
+    "name": "get_trace_calls",
+    "input": {
+     "service": "checkoutservice"
+    },
+    "output": {
+     "service": "checkoutservice",
+     "calls": [
+      {
+       "direction": "checkoutservice → productcatalogservice (호출함)",
+       "p90_ms_before": 1.03,
+       "p90_ms_after": 1.53,
+       "error_pct_after": 0
+      },
+      {
+       "direction": "checkoutservice → cartservice (호출함)",
+       "p90_ms_before": 1.88,
+       "p90_ms_after": 4.2,
+       "error_pct_after": 0
+      },
+      {
+       "direction": "checkoutservice → shippingservice (호출함)",
+       "p90_ms_before": 1.13,
+       "p90_ms_after": 2.38,
+       "error_pct_after": 0
+      },
+      {
+       "direction": "frontend → checkoutservice (호출받음)",
+       "p90_ms_before": 21.03,
+       "p90_ms_after": 111.11,
+       "error_pct_after": 0
+      },
+      {
+       "direction": "checkoutservice → emailservice (호출함)",
+       "p90_ms_before": 3.98,
+       "p90_ms_after": 5.51,
+       "error_pct_after": 0
+      },
+      {
+       "direction": "checkoutservice → paymentservice (호출함)",
+       "p90_ms_before": 3.9,
+       "p90_ms_after": 5.63,
+       "error_pct_after": 0
+      }
+     ]
+    }
+   },
+   {
+    "name": "get_trace_calls",
+    "input": {
+     "service": "currencyservice"
+    },
+    "output": {
+     "service": "currencyservice",
+     "calls": [
+      {
+       "direction": "frontend → currencyservice (호출받음)",
+       "p90_ms_before": 1.95,
+       "p90_ms_after": 86.11,
+       "error_pct_after": 0
+      }
+     ]
+    }
+   },
+   {
+    "name": "get_logs",
+    "input": {
+     "service": "currencyservice"
+    },
+    "output": {
+     "service": "currencyservice",
+     "error_or_warning_lines": [],
+     "biggest_rate_changes_per_min": [
+      {
+       "template": "conversion request successful",
+       "per_min_before": 2708,
+       "per_min_after": 2164.67
+      },
+      {
+       "template": "Getting supported currencies...",
+       "per_min_before": 772,
+       "per_min_after": 616.67
+      }
+     ]
+    }
+   },
+   {
+    "name": "get_deploy_history",
+    "input": {
+     "service": "currencyservice"
+    },
+    "output": {
+     "service": "currencyservice",
+     "deploys_last_24h": [],
+     "note": "최근 24시간 배포 없음"
+    }
+   },
+   {
+    "name": "get_runbook",
+    "input": {
+     "service": "currencyservice"
+    },
+    "output": {
+     "service": "currencyservice",
+     "owner": "플랫폼팀 온콜",
+     "allowed_actions": [
+      {
+       "type": "restart",
+       "name": "재시작"
+      },
+      {
+       "type": "scaleout",
+       "name": "스케일아웃"
+      },
+      {
+       "type": "rollback",
+       "name": "직전 버전 롤백"
+      }
+     ],
+     "note": "모든 가격 표시와 주문에 쓰여 장애가 넓게 번진다",
+     "policy": "AI는 재시작·스케일아웃·직전 버전 롤백만 준비하고, 실행은 온콜 승인 후에만 한다"
+    }
+   }
+  ],
+  "seconds": 49
+ },
+ "baseline": {
+  "p90_ms": 21,
+  "from": 1796707410000,
+  "to": 1796707590000,
+  "limit_ms": 31
+ },
+ "inject_at": 1796707611763,
+ "summary": {
+  "detect_s": 59,
+  "recovered": true,
+  "actions": [
+   "scaleout",
+   "restart"
+  ],
+  "total_min": 13
+ }
+}

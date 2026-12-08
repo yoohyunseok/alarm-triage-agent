@@ -1,0 +1,272 @@
+[
+ {
+  "id": "re2ob_checkoutservice_cpu_1",
+  "label": {
+   "service": "checkoutservice",
+   "fault": "cpu",
+   "rep": 1
+  },
+  "inject_time": 1705354566
+ },
+ {
+  "id": "re2ob_checkoutservice_delay_1",
+  "label": {
+   "service": "checkoutservice",
+   "fault": "delay",
+   "rep": 1
+  },
+  "inject_time": 1705666511
+ },
+ {
+  "id": "re2ob_checkoutservice_disk_1",
+  "label": {
+   "service": "checkoutservice",
+   "fault": "disk",
+   "rep": 1
+  },
+  "inject_time": 1705373910
+ },
+ {
+  "id": "re2ob_checkoutservice_loss_1",
+  "label": {
+   "service": "checkoutservice",
+   "fault": "loss",
+   "rep": 1
+  },
+  "inject_time": 1705376266
+ },
+ {
+  "id": "re2ob_checkoutservice_mem_1",
+  "label": {
+   "service": "checkoutservice",
+   "fault": "mem",
+   "rep": 1
+  },
+  "inject_time": 1705462070
+ },
+ {
+  "id": "re2ob_checkoutservice_socket_1",
+  "label": {
+   "service": "checkoutservice",
+   "fault": "socket",
+   "rep": 1
+  },
+  "inject_time": 1705656313
+ },
+ {
+  "id": "re2ob_currencyservice_cpu_1",
+  "label": {
+   "service": "currencyservice",
+   "fault": "cpu",
+   "rep": 1
+  },
+  "inject_time": 1705682817
+ },
+ {
+  "id": "re2ob_currencyservice_delay_1",
+  "label": {
+   "service": "currencyservice",
+   "fault": "delay",
+   "rep": 1
+  },
+  "inject_time": 1705702012
+ },
+ {
+  "id": "re2ob_currencyservice_disk_1",
+  "label": {
+   "service": "currencyservice",
+   "fault": "disk",
+   "rep": 1
+  },
+  "inject_time": 1705386669
+ },
+ {
+  "id": "re2ob_currencyservice_loss_1",
+  "label": {
+   "service": "currencyservice",
+   "fault": "loss",
+   "rep": 1
+  },
+  "inject_time": 1705388941
+ },
+ {
+  "id": "re2ob_currencyservice_mem_1",
+  "label": {
+   "service": "currencyservice",
+   "fault": "mem",
+   "rep": 1
+  },
+  "inject_time": 1705464519
+ },
+ {
+  "id": "re2ob_currencyservice_socket_1",
+  "label": {
+   "service": "currencyservice",
+   "fault": "socket",
+   "rep": 1
+  },
+  "inject_time": 1705479661
+ },
+ {
+  "id": "re2ob_emailservice_cpu_1",
+  "label": {
+   "service": "emailservice",
+   "fault": "cpu",
+   "rep": 1
+  },
+  "inject_time": 1705350165
+ },
+ {
+  "id": "re2ob_emailservice_delay_1",
+  "label": {
+   "service": "emailservice",
+   "fault": "delay",
+   "rep": 1
+  },
+  "inject_time": 1705733346
+ },
+ {
+  "id": "re2ob_emailservice_disk_1",
+  "label": {
+   "service": "emailservice",
+   "fault": "disk",
+   "rep": 1
+  },
+  "inject_time": 1705370095
+ },
+ {
+  "id": "re2ob_emailservice_loss_1",
+  "label": {
+   "service": "emailservice",
+   "fault": "loss",
+   "rep": 1
+  },
+  "inject_time": 1705351632
+ },
+ {
+  "id": "re2ob_emailservice_mem_1",
+  "label": {
+   "service": "emailservice",
+   "fault": "mem",
+   "rep": 1
+  },
+  "inject_time": 1705475505
+ },
+ {
+  "id": "re2ob_emailservice_socket_1",
+  "label": {
+   "service": "emailservice",
+   "fault": "socket",
+   "rep": 1
+  },
+  "inject_time": 1705726260
+ },
+ {
+  "id": "re2ob_productcatalogservice_cpu_1",
+  "label": {
+   "service": "productcatalogservice",
+   "fault": "cpu",
+   "rep": 1
+  },
+  "inject_time": 1705340542
+ },
+ {
+  "id": "re2ob_productcatalogservice_delay_1",
+  "label": {
+   "service": "productcatalogservice",
+   "fault": "delay",
+   "rep": 1
+  },
+  "inject_time": 1705394578
+ },
+ {
+  "id": "re2ob_productcatalogservice_disk_1",
+  "label": {
+   "service": "productcatalogservice",
+   "fault": "disk",
+   "rep": 1
+  },
+  "inject_time": 1705360699
+ },
+ {
+  "id": "re2ob_productcatalogservice_loss_1",
+  "label": {
+   "service": "productcatalogservice",
+   "fault": "loss",
+   "rep": 1
+  },
+  "inject_time": 1705342830
+ },
+ {
+  "id": "re2ob_productcatalogservice_mem_1",
+  "label": {
+   "service": "productcatalogservice",
+   "fault": "mem",
+   "rep": 1
+  },
+  "inject_time": 1705357616
+ },
+ {
+  "id": "re2ob_productcatalogservice_socket_1",
+  "label": {
+   "service": "productcatalogservice",
+   "fault": "socket",
+   "rep": 1
+  },
+  "inject_time": 1705392233
+ },
+ {
+  "id": "re2ob_recommendationservice_cpu_1",
+  "label": {
+   "service": "recommendationservice",
+   "fault": "cpu",
+   "rep": 1
+  },
+  "inject_time": 1705345765
+ },
+ {
+  "id": "re2ob_recommendationservice_delay_1",
+  "label": {
+   "service": "recommendationservice",
+   "fault": "delay",
+   "rep": 1
+  },
+  "inject_time": 1705400377
+ },
+ {
+  "id": "re2ob_recommendationservice_disk_1",
+  "label": {
+   "service": "recommendationservice",
+   "fault": "disk",
+   "rep": 1
+  },
+  "inject_time": 1705366522
+ },
+ {
+  "id": "re2ob_recommendationservice_loss_1",
+  "label": {
+   "service": "recommendationservice",
+   "fault": "loss",
+   "rep": 1
+  },
+  "inject_time": 1705347231
+ },
+ {
+  "id": "re2ob_recommendationservice_mem_1",
+  "label": {
+   "service": "recommendationservice",
+   "fault": "mem",
+   "rep": 1
+  },
+  "inject_time": 1705458232
+ },
+ {
+  "id": "re2ob_recommendationservice_socket_1",
+  "label": {
+   "service": "recommendationservice",
+   "fault": "socket",
+   "rep": 1
+  },
+  "inject_time": 1705398242
+ }
+]

@@ -1,0 +1,81 @@
+name: boutique
+x-common: &common
+  restart: unless-stopped
+  environment: &env
+    DISABLE_PROFILER: "1"
+    ENABLE_TRACING: "1"
+    COLLECTOR_SERVICE_ADDR: jaeger:4317
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    restart: unless-stopped
+    ports: ["16686:16686"]
+    environment:
+      MEMORY_MAX_TRACES: "200000"
+  redis-cart:
+    image: redis:7-alpine
+    restart: unless-stopped
+  cartservice:
+    image: ob/cartservice:${CARTSERVICE_VERSION:-v1}
+    <<: *common
+    environment:
+      REDIS_ADDR: redis-cart:6379
+      ASPNETCORE_HTTP_PORTS: "7070"
+    depends_on: [redis-cart]
+  productcatalogservice:
+    image: ob/productcatalogservice:${PRODUCTCATALOGSERVICE_VERSION:-v1}
+    <<: *common
+    environment: {<<: *env, OTEL_SERVICE_NAME: productcatalogservice, PORT: "3550"}
+  currencyservice:
+    image: ob/currencyservice:${CURRENCYSERVICE_VERSION:-v1}
+    <<: *common
+    cpus: "${CURRENCY_CPUS:-0.5}"
+    environment: {<<: *env, OTEL_SERVICE_NAME: currencyservice, PORT: "7000"}
+  currency-lb:
+    image: envoyproxy/envoy:v1.33-latest
+    restart: unless-stopped
+    command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--log-level", "warn"]
+    volumes: ["./envoy/currency-lb.yaml:/etc/envoy/envoy.yaml:ro"]
+    depends_on: [currencyservice]
+  paymentservice:
+    image: ob/paymentservice:${PAYMENTSERVICE_VERSION:-v1}
+    <<: *common
+    environment: {<<: *env, OTEL_SERVICE_NAME: paymentservice, PORT: "50051"}
+  shippingservice:
+    image: ob/shippingservice:${SHIPPINGSERVICE_VERSION:-v1}
+    <<: *common
+    environment: {<<: *env, OTEL_SERVICE_NAME: shippingservice, PORT: "50051"}
+  emailservice:
+    image: ob/emailservice:${EMAILSERVICE_VERSION:-v1}
+    <<: *common
+    environment: {<<: *env, OTEL_SERVICE_NAME: emailservice, PORT: "8080"}
+  checkoutservice:
+    image: ob/checkoutservice:${CHECKOUTSERVICE_VERSION:-v1}
+    <<: *common
+    environment:
+      <<: *env
+      OTEL_SERVICE_NAME: checkoutservice
+      PORT: "5050"
+      PRODUCT_CATALOG_SERVICE_ADDR: productcatalogservice:3550
+      SHIPPING_SERVICE_ADDR: shippingservice:50051
+      PAYMENT_SERVICE_ADDR: paymentservice:50051
+      EMAIL_SERVICE_ADDR: emailservice:8080
+      CURRENCY_SERVICE_ADDR: currency-lb:7000
+      CART_SERVICE_ADDR: cartservice:7070
+  frontend:
+    image: ob/frontend:${FRONTEND_VERSION:-v1}
+    <<: *common
+    ports: ["8080:8080"]
+    environment:
+      <<: *env
+      OTEL_SERVICE_NAME: frontend
+      PORT: "8080"
+      PRODUCT_CATALOG_SERVICE_ADDR: productcatalogservice:3550
+      CURRENCY_SERVICE_ADDR: currency-lb:7000
+      CART_SERVICE_ADDR: cartservice:7070
+      RECOMMENDATION_SERVICE_ADDR: recommendationservice:8080
+      SHIPPING_SERVICE_ADDR: shippingservice:50051
+      CHECKOUT_SERVICE_ADDR: checkoutservice:5050
+      AD_SERVICE_ADDR: adservice:9555
+      SHOPPING_ASSISTANT_SERVICE_ADDR: shoppingassistantservice:80
+      ENABLE_PROFILER: "0"

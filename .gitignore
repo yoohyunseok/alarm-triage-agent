@@ -1,0 +1,3 @@
+.env
+node_modules/
+live/env/state.json

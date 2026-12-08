@@ -1,0 +1,13 @@
+{
+  "name": "alarm-triage-agent",
+  "version": "0.2.0",
+  "private": true,
+  "description": "장애 알람 1차 판별 AI 에이전트 (공모전 데모)",
+  "scripts": {
+    "test": "node test.js",
+    "record": "node scripts/record.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0"
+  }
+}

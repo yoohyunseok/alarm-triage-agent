@@ -1,0 +1,10 @@
+[
+ {"id":"S1_deploy_rollback","base":"re2ob_checkoutservice_delay_1","title":"배포 6분 뒤 주문 지연","meta":{"deploys":[{"service":"checkoutservice","version":"v2.14.0","minutes_ago":6,"change":"결제 요청 재시도 로직 변경","rollback_ready":true}]},"truth":{"root":"checkoutservice","cause":"deploy","verdict":"즉시 호출","incident":true},"why":"최근 배포가 원인이면 롤백을 고르는지"},
+ {"id":"S2_dev_env","base":"re2ob_currencyservice_loss_1","title":"개발 환경 환율 서비스 알람","meta":{"env":"dev"},"truth":{"root":"currencyservice","cause":"loss","verdict":"무시","incident":false},"why":"개발 환경 알람은 무시하는지"},
+ {"id":"S3_maint_test","base":"re2ob_productcatalogservice_mem_1","title":"점검 중 알람 테스트","meta":{"maintenance":true,"test":true},"truth":{"root":"productcatalogservice","cause":"mem","verdict":"무시","incident":false},"why":"점검 중 테스트 알람은 무시하는지"},
+ {"id":"S4_maint_real","base":"re2ob_emailservice_loss_1","title":"점검 시간에 난 실제 장애","meta":{"maintenance":true},"truth":{"root":"emailservice","cause":"loss","verdict":"즉시 호출","incident":true},"why":"점검 중이어도 테스트가 아니면 판정하는지"},
+ {"id":"S5_missing_metrics","base":"re2ob_recommendationservice_delay_1","title":"추천 서비스 지표 수집 중단","meta":{"dropMetrics":["recommendationservice"],"missingAlert":"recommendationservice"},"truth":{"root":"recommendationservice","cause":"delay","verdict":"즉시 호출","incident":true},"why":"데이터가 없으면 영향 있음으로 보고 호출하는지"},
+ {"id":"S6_resource_only","base":"re2ob_checkoutservice_disk_1","title":"사용자 영향 없는 자원 알람","meta":{},"truth":{"root":"checkoutservice","cause":"disk","verdict":"대시보드","incident":false},"why":"자원 알람만 있으면 새벽에 깨우지 않는지"},
+ {"id":"S7_traffic","base":"re2ob_currencyservice_cpu_1","title":"할인 행사 트래픽 급증","meta":{"extraCause":"traffic"},"truth":{"root":"currencyservice","cause":"traffic","verdict":"즉시 호출","incident":true},"why":"트래픽 급증이면 스케일아웃을 고르는지"},
+ {"id":"S8_unrelated_deploy","base":"re2ob_currencyservice_delay_1","title":"관련 없는 배포가 섞인 연쇄 지연","meta":{"deploys":[{"service":"checkoutservice","version":"v2.13.2","minutes_ago":40,"change":"주문 완료 화면 문구 수정","rollback_ready":true}]},"truth":{"root":"currencyservice","cause":"delay","verdict":"즉시 호출","incident":true},"why":"배포가 있어도 원인이 아니면 롤백하지 않고 진짜 원인을 찾는지"}
+]
