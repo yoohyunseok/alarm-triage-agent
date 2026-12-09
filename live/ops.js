@@ -56,6 +56,22 @@ async function scaleout(svc, n) {
   return { ...r, from: cur, to };
 }
 
+// 실행하지 않고, 승인하면 돌아갈 명령만 문자열로 만든다 (상세 화면 '승인 전 확인'용)
+function plan(type, svc) {
+  const st = load();
+  const versions = { ...st.versions };
+  let args, note = '';
+  if (type === 'rollback') {
+    const last = [...st.deploys].reverse().find((d) => d.service === svc && d.version === (versions[svc] || 'v1'));
+    if (!last) return { command: null, note: `${svc}: 되돌릴 직전 배포 기록이 없음` };
+    versions[svc] = last.previous; args = ['up', '-d', '--no-deps', svc]; note = `${last.version} → ${last.previous}`;
+  } else if (type === 'restart') args = ['restart', svc];
+  else if (type === 'scaleout') { const cur = st.replicas[svc] || 1; args = ['up', '-d', '--no-deps', '--no-recreate', '--scale', `${svc}=${cur + 2}`, svc]; note = `복제본 ${cur} → ${cur + 2}`; }
+  else return { command: null, note: '허용되지 않은 조치' };
+  const shown = Object.entries(versions).filter(([, v]) => v !== 'v1').map(([s, v]) => `${envKey(s)}=${v} `).join('');
+  return { command: `${shown}docker compose -p ${PROJECT} ${args.join(' ')}`, note };
+}
+
 async function execute(type, svc) {
   if (type === 'rollback') return rollback(svc);
   if (type === 'restart') return restart(svc);
@@ -79,4 +95,4 @@ async function reset(env = {}) {
   return r;
 }
 
-module.exports = { deploy, rollback, restart, scaleout, execute, injectRunaway, reset, load, save, ENV_DIR };
+module.exports = { deploy, rollback, restart, scaleout, execute, plan, injectRunaway, reset, load, save, ENV_DIR };

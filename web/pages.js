@@ -85,16 +85,28 @@ function detailPage({ vm, user, authEnabled, real }) {
   const hhmm = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(11, 16);
   const hide = vm.recorded ? ' data-after hidden' : '';
 
+  // 승인 전 확인: 영향·근거·위험·권한 (확인 창에도 같은 요약 + 실행될 명령)
+  const check = a ? {
+    impact: [vm.impact.head, ...vm.impact.lines.slice(0, 2)].join(' · '),
+    cause: vm.cause ? `${vm.cause.conclusion}${vm.cause.aiFailed ? ' (AI 분석 실패, 규칙 기준이라 틀릴 수 있음)' : ''}` : 'AI 원인 분석 전',
+    risk: `되돌리기 ${a.reversible} · 미회복 시 다음 조치: ${a.fallback}`,
+    auth: real ? `${user.name} · 온콜 로그인 · 실제 조치 실행` : user ? `${user.name} 로그인 · ${vm.source === 'server' ? '' : '기록·실험 사례라 '}데모 모드 (실제 조치 없음)` : `로그인 안 함 · 데모 모드 (실제 조치 없음)${authEnabled && vm.source === 'server' ? ' · 실제 조치는 온콜 로그인 후' : ''}`,
+  } : null;
+  const cmdOf = (t) => (vm.simulated ? '모의 실행 (실제 명령 없음)' : (a.commands && a.commands[t]) || (vm.recorded ? '기록된 명령 없음 (재생만)' : '-'));
   const actionBox = !a ? `<section class="sec c-blue"><div class="k blue">조치</div><div class="h2">${vm.verdict === '즉시 호출' ? 'AI 원인 분석이 끝나면 추천 조치가 여기에 표시됨' : '담당자 호출 없음 · 조치 승인 대상 아님'}</div></section>` : `
 <section class="sec c-blue" id="action" data-step="${a.step}" data-recorded-action="${esc(a.type)}">
   <div class="row between"><div class="k blue">조치${a.step ? ` · ${a.step + 1}번째 제안` : ''}</div>
   ${real ? '<span class="pill real">온콜 로그인 · 실제 조치 실행</span>' : '<span class="pill">데모 모드 · 실제 조치 없이 기록만 재생</span>'}</div>
   <div class="h2">${esc(a.label)}</div>
-  <div class="grid3 small-cards">
-    <div class="mini"><div class="mk">기대 효과</div>${esc(a.effect || '-')}</div>
-    <div class="mini"><div class="mk">되돌릴 수 있나</div>${esc(a.reversible)}</div>
-    <div class="mini"><div class="mk">미회복 시 다음 조치</div>${esc(a.fallback)}</div>
-  </div>
+  ${a.effect ? `<p class="s">기대 효과: ${esc(a.effect)}</p>` : ''}
+  <div class="panel check" id="check-box"><div class="mk">승인 전 확인</div>
+    <dl class="checks">
+      <div><dt>영향</dt><dd>${esc(check.impact)}</dd></div>
+      <div><dt>근거</dt><dd>${esc(check.cause)}</dd></div>
+      <div><dt>위험</dt><dd>${esc(check.risk)}</dd></div>
+      <div><dt>권한</dt><dd>${esc(check.auth)}</dd></div>
+      <div><dt>실행 명령</dt><dd><code>${esc(cmdOf(a.type))}</code></dd></div>
+    </dl></div>
   <div class="grid2">
     <div class="panel" id="decide-box">
       <div class="mk">${pending ? '승인 대기' : '결정'}</div>
@@ -102,14 +114,14 @@ function detailPage({ vm, user, authEnabled, real }) {
         <button class="primary" data-choice="approve" data-action="${esc(a.type)}">${esc(ACT[a.type] || A[a.type])} 승인</button>
         <button data-choice="alt">다른 조치</button>
         <button data-choice="reject">거절</button></div>
-        <p class="s">승인 시 실행 내용을 한 번 더 확인. Slack 버튼과 같은 동작이고 먼저 누른 쪽만 적용</p>
+        <p class="s">승인 시 위 확인 내용과 실행 명령을 한 번 더 보여 줌. 여러 명이 동시에 눌러도 먼저 누른 한 명만 적용</p>
         ${!real && vm.source === 'server' ? '<p class="s">실제 조치는 온콜 로그인 후에만 실행</p>' : ''}`
         : dec ? `<div class="h3">${esc(hhmm(dec.at))} ${esc(dec.by)} ${dec.status === '거절' ? '거절' : `${esc(ACT[dec.action] || A[dec.action])} 승인`} (${esc(dec.via)})</div>` : '<div class="s">-</div>'}
     </div>
     <div class="panel" id="result-box"${pending && !vm.recorded ? ' hidden' : ''}${vm.recorded ? ' data-after hidden' : ''}>
       <div class="mk">${vm.recorded ? '승인 완료 (기록 재생)' : '실행 결과'}</div>
       ${vm.recorded && a.recorded ? `<div class="h3">${a.recorded.decisions.map((d) => `${esc(hhmm(d.at))} 온콜 ${esc(A[d.action])} 승인 (기록)`).join('<br>')}</div>` : ''}
-      <div class="s" id="result-text">${(vm.recorded ? (a.recorded ? a.recorded.actions.map((x) => esc(x.text)).join('<br>') : '') : (a.actions || []).map((x) => esc(x.text)).join('<br>')) || (vm.simulated && a.sims ? esc(a.sims[a.type].text) : '')}${dec && !vm.recorded ? `<br>Slack에도 결정이 반영돼 중복 실행 없음` : ''}</div>
+      <div class="s" id="result-text">${(vm.recorded ? (a.recorded ? a.recorded.actions.map((x) => esc(x.text)).join('<br>') : '') : (a.actions || []).map((x) => esc(x.text)).join('<br>')) || (vm.simulated && a.sims ? esc(a.sims[a.type].text) : '')}${dec && !vm.recorded ? `<br>Slack에는 상태만 알림 (승인은 이 화면에서만)` : ''}</div>
     </div>
   </div>
 </section>`;
@@ -151,17 +163,18 @@ function detailPage({ vm, user, authEnabled, real }) {
 ${actionBox}
 ${recBox}
 <div class="grid2">
-  <section class="sec c-gray"><div class="k">진행 기록</div><ol class="tl" id="timeline">${vm.timeline.map((e) => `<li${e.after && vm.recorded ? ' data-after hidden' : ''}><span class="t mute">${esc(e.t)}</span><span>${e.strong ? `<b>${esc(e.text)}</b>` : esc(e.text)}</span></li>`).join('')}</ol></section>
+  <section class="sec c-gray"><div class="k">${esc(vm.timelineTitle || '진행 기록')}</div><ol class="tl" id="timeline">${vm.timeline.map((e) => `<li${e.after && vm.recorded ? ' data-after hidden' : ''}><span class="t mute">${esc(e.t)}</span><span>${e.strong ? `<b>${esc(e.text)}</b>` : esc(e.text)}</span></li>`).join('')}</ol></section>
   <section class="sec c-cream"><div class="k brown">이후 할 일</div>${vm.todo.length ? `<div class="h3">${vm.todo.map(esc).join('<br>')}</div>` : '<div class="s">없음</div>'}
   <p class="s">${a ? `회복되지 않으면 ${'6분'} 뒤 다음 조치(${esc(a.fallback)}) 승인 요청이 여기에 표시됨` : ''}</p>${vm.recorded ? '<p class="s"><button class="link" data-reset>데모 재생 처음으로</button></p>' : ''}</section>
 </div>
 <dialog id="confirm" aria-labelledby="cf-title"><form method="dialog" class="dlg">
   <h2 id="cf-title">실행 확인</h2><div id="cf-body"></div>
+  <dl class="checks" id="cf-check"></dl>
   <label id="cf-alt-wrap" hidden>조치 고르기 <select id="cf-alt">${a ? a.allowed.filter((t) => t !== a.type).map((t) => `<option value="${t}">${esc(a.svc)} ${esc(A[t])}</option>`).join('') : ''}</select></label>
   <p class="s" id="cf-mode">${real ? '실제 조치를 실행함. 되돌릴 수 있는 조치(롤백·재시작·스케일아웃)만 가능' : '데모 모드 · 실제 조치 없이 기록만 재생 · 이 브라우저에서만 보임'}</p>
   <div class="btns"><button value="cancel">취소</button><button value="ok" class="primary" id="cf-ok">실행</button></div>
 </form></dialog>
-<script type="application/json" id="page-data">${JSON.stringify({ id: vm.id, real: !!real, recorded: !!vm.recorded, simulated: !!vm.simulated, step: a ? a.step : 0, svc: a ? a.svc : null, type: a ? a.type : null, label: a ? a.label : null, actKo: A, sims: a && a.sims ? a.sims : null, recordedAction: a && a.recorded && a.recorded.decisions[0] ? a.recorded.decisions[0].action : null, phase: vm.phase || null, user: user ? user.name : null }).replace(/</g, '\\u003c')}</script>`;
+<script type="application/json" id="page-data">${JSON.stringify({ id: vm.id, real: !!real, recorded: !!vm.recorded, simulated: !!vm.simulated, step: a ? a.step : 0, svc: a ? a.svc : null, type: a ? a.type : null, label: a ? a.label : null, actKo: A, sims: a && a.sims ? a.sims : null, recordedAction: a && a.recorded && a.recorded.decisions[0] ? a.recorded.decisions[0].action : null, check, risks: a ? Object.fromEntries(a.allowed.concat(a.type).map((t) => [t, `되돌리기 ${(a.reversibles || {})[t] || a.reversible} · 미회복 시 다음 조치: ${t === a.type ? a.fallback : '담당자 확인'}`])) : null, commands: a ? Object.fromEntries(a.allowed.concat(a.type).map((t) => [t, cmdOf(t)])) : null, phase: vm.phase || null, user: user ? user.name : null }).replace(/</g, '\\u003c')}</script>`;
   return layout({ title: vm.title, tab: 'list', body, user, authEnabled, next: `/incidents/${vm.id}` });
 }
 

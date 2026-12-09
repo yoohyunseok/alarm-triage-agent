@@ -17,8 +17,24 @@
     $('cf-title').textContent = ch === 'reject' ? '거절 확인' : '실행 확인';
     $('cf-body').textContent = ch === 'approve' ? `${P.label} 실행. 되돌릴 수 있는 조치` : ch === 'alt' ? `AI 추천(${P.label}) 대신 다른 조치를 실행` : `AI 추천(${P.label})을 거절. 조치 없이 담당자가 직접 조사`;
     $('cf-ok').textContent = ch === 'reject' ? '거절' : '실행';
+    fillCheck();
     if (dlg.showModal) dlg.showModal(); else if (confirm($('cf-body').textContent)) done('ok');
   }
+  // 확인 창: 영향·근거·위험·권한 요약 + 이 선택으로 실행될 명령
+  function fillCheck() {
+    const box = $('cf-check');
+    if (!box || !P.check) return;
+    const act = choice === 'approve' ? P.type : choice === 'alt' ? $('cf-alt').value : null;
+    const rows = [['영향', P.check.impact], ['근거', P.check.cause], ['위험', act && P.risks && P.risks[act] ? P.risks[act] : P.check.risk], ['권한', P.check.auth], ['실행 명령', act ? (P.commands && P.commands[act]) || '-' : '없음 (거절)']];
+    box.innerHTML = '';
+    rows.forEach(([k, v]) => {
+      const d = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = k;
+      if (k === '실행 명령' && act) { const c = document.createElement('code'); c.textContent = v; dd.append(c); } else dd.textContent = v;
+      d.append(dt, dd); box.append(d);
+    });
+  }
+  if ($('cf-alt')) $('cf-alt').addEventListener('change', fillCheck);
   function done(rv) {
     if (rv !== 'ok') return;
     const action = choice === 'approve' ? P.type : choice === 'alt' ? $('cf-alt').value : 'none';

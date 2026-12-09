@@ -132,14 +132,20 @@ function fake(root, verdict) {
   assert.throws(() => AM.fromWebhook({ foo: 1 }), /alerts/);
   assert.throws(() => AM.fromWebhook({ alerts: [{ labels: { service: 'x' } }] }), /alertname/);
 
-  // Slack 메시지: 1차(규칙) / 2차(AI 결과 승인 버튼) / 실패 안내
+  // Slack 메시지: 1차(규칙) / 2차(AI 결과 + '자세히 보기에서 승인' 링크) / 실패 안내. Slack에는 승인 버튼이 없음
   const Slack = require('./lib/slack.js');
   const m1 = Slack.ruleMessage(s1, Core.ruleJudge(s1));
   assert.ok(m1.text.includes('즉시 호출') && m1.blocks.length >= 2);
-  const m2 = Slack.aiMessage(s1, { ...r1, verdict: '즉시 호출' }, { detailUrl: 'https://demo.example/incidents/x1', incId: 'x1' });
-  const btns = m2.blocks.find((b) => b.type === 'actions').elements;
-  assert.deepEqual(btns.map((b) => b.action_id), ['approve', 'alt', 'reject', 'open_detail']); assert.equal(btns[3].url, 'https://demo.example/incidents/x1');
-  assert.equal(btns[0].value, 'x1|0|restart', '승인 버튼 값 = 장애 id|단계|조치');
+  const m2 = Slack.aiMessage(s1, { ...r1, verdict: '즉시 호출' }, { detailUrl: 'https://demo.example/incidents/x1' });
+  const btnsOf = (m) => m.blocks.filter((b) => b.type === 'actions').flatMap((b) => b.elements);
+  const btns = btnsOf(m2);
+  assert.deepEqual(btns.map((b) => b.action_id), ['open_detail'], 'Slack에는 자세히 보기 링크만');
+  assert.equal(btns[0].url, 'https://demo.example/incidents/x1');
+  assert.ok(/자세히 보기/.test(btns[0].text.text));
+  for (const m of [m1, m2, Slack.aiMessage(s1, f1, { detailUrl: 'https://demo.example/incidents/x1' })]) {
+    assert.ok(btnsOf(m).every((b) => b.url && !['approve', 'alt', 'reject'].includes(b.action_id) && b.type === 'button'), '승인·다른 조치·거절 버튼 없음');
+    assert.ok(!m.blocks.some((b) => b.type === 'actions' && b.elements.some((e) => e.type === 'static_select')), '조치 고르기 메뉴 없음');
+  }
   assert.ok(Slack.aiMessage(s1, f1).text.includes('AI 조사 실패, 규칙 판정만 적용'));
   console.log('모든 테스트 통과');
 })().catch((e) => { console.error(e); process.exit(1); });

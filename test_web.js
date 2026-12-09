@@ -1,5 +1,7 @@
 // node test_web.js — 웹사이트·승인 흐름 테스트 (Slack·조치 실행·회복 확인은 가짜. 실제로 보내거나 실행하지 않음)
-// - 먼저 누른 쪽만 적용: Slack과 웹이 동시에 눌러도 조치는 1번만 실행
+// - Slack은 진입점만: 메시지에 승인 버튼 없음, Slack 버튼 요청이 와도 아무것도 실행 안 함
+// - 먼저 누른 한 명만 적용: 웹에서 두 사람이 동시에 승인해도 조치는 1번만 실행
+// - 감사 로그: 알람 → Slack → 조회 → 결정 → 실행 → 회복 판정 순서로 추가만 됨
 // - 로그인 안 하면 실제 조치 안 됨, 비밀번호 틀리면 거부, 실패가 많으면 잠시 막음
 // - 목록·상세·검증 화면 200
 const assert = require('assert');
@@ -74,7 +76,7 @@ async function main() {
   let recover = true;
   const app = createApp({
     stateFile: path.join(tmp, 'incidents.json'), auditFile: path.join(tmp, 'audit.jsonl'), baseUrl: 'https://oncall.example',
-    slack, slackSecret: SECRET, quiet: true,
+    slack, slackSecret: SECRET, quiet: true, plan: (type, svc) => ({ command: `fake-plan ${type} ${svc}` }), trustProxy: false,
     execute: async (type, svc) => { executed.push([type, svc]); await new Promise((r) => setTimeout(r, 20)); return { command: `fake ${type} ${svc}`, from: 'v2.14.0', to: 'v1', ms: 20 }; },
     watchRecovery: async ({ baseP90 }) => (recover ? { recovered: true, passedAt: Date.now(), limit: 32, wins: [{ to: Date.now(), p90_ms: baseP90, ok: true }] } : { recovered: false, limit: 32, wins: [{ to: Date.now(), p90_ms: 999, ok: false }] }),
     auth: require('./lib/auth.js').makeAuth({ password: PASSWORD, secret: 'x'.repeat(32) }),
@@ -90,7 +92,8 @@ async function main() {
     const [p1, u1] = slack.calls;
     assert.equal(p1.kind, 'post'); assert.equal(u1.kind, 'update'); assert.equal(u1.ref.ts, '1', '같은 메시지 고치기');
     for (const c of [p1, u1]) assert.ok(textOf(c.msg).includes(`https://oncall.example/incidents/${id}`), '자세히 보기 링크');
-    assert.ok(textOf(u1.msg).includes('AI 원인 분석 추가') && textOf(u1.msg).includes('"approve"'));
+    assert.ok(textOf(u1.msg).includes('AI 원인 분석 추가') && textOf(u1.msg).includes('자세히 보기에서 승인'));
+    for (const c of [p1, u1]) assert.ok(!/"(approve|alt|reject)"/.test(textOf(c.msg)), 'Slack 메시지에 승인 버튼 없음');
 
     // 화면 200
     for (const p of ['/', '/?f=rcaeval', '/?f=scenario', '/verify', `/incidents/${id}`, '/incidents/live_deploy_ai_202612080541', '/incidents/S1_deploy_rollback', '/incidents/re2ob_checkoutservice_delay_1', '/login', '/web/site.css', '/web/site.js', '/index.html']) {
@@ -117,46 +120,76 @@ async function main() {
     const forged = await post(`/api/incidents/${id}/decision`, '{}', { 'Content-Type': 'application/json', Cookie: 'oncall=eyJuYW1lIjoieCIsImV4cCI6OTk5OTk5OTk5OTk5OX0.fake' });
     assert.equal(forged.status, 401, '위조 쿠키 거부');
 
-    const ok = await post('/login', form('김온콜', PASSWORD), { 'Content-Type': 'application/x-www-form-urlencoded' });
-    assert.equal(ok.status, 303); const cookie = ok.headers.get('set-cookie').split(';')[0];
-    assert.ok(/HttpOnly/i.test(ok.headers.get('set-cookie')));
-    assert.ok((await (await get(`/incidents/${id}`, { Cookie: cookie })).text()).includes('실제 조치 실행'), '로그인하면 실제 모드');
+    const login = async (name) => {
+      const r = await post('/login', form(name, PASSWORD), { 'Content-Type': 'application/x-www-form-urlencoded' });
+      assert.equal(r.status, 303); assert.ok(/HttpOnly/i.test(r.headers.get('set-cookie')));
+      return r.headers.get('set-cookie').split(';')[0];
+    };
+    const cookie = await login('김온콜');
+    const cookie2 = await login('박온콜');
+    const viewsBefore = app.store.auditOf(id).filter((e) => e.type === 'view').length;
+    assert.equal(viewsBefore, 0, '로그인 안 한 조회는 기록 안 함');
+    const detailHtml = await (await get(`/incidents/${id}`, { Cookie: cookie })).text();
+    assert.ok(detailHtml.includes('실제 조치 실행'), '로그인하면 실제 모드');
+    // 승인 전 확인: 영향·근거·위험·권한 + 실행될 명령
+    for (const k of ['승인 전 확인', '<dt>영향</dt>', '<dt>근거</dt>', '<dt>위험</dt>', '<dt>권한</dt>', '김온콜 · 온콜 로그인 · 실제 조치 실행', 'fake-plan rollback checkoutservice', '진행 기록 (감사 로그)']) assert.ok(detailHtml.includes(k), k);
+    await get(`/incidents/${id}`, { Cookie: cookie }); // 10분 안에 다시 열면 조회 기록은 1번만
+    assert.equal(app.store.auditOf(id).filter((e) => e.type === 'view').length, 1);
 
     // Slack 서명이 틀리면 거부
     assert.equal((await post('/slack/actions', slackBody(id, 0), signed(slackBody(id, 0), 'wrong-secret'))).status, 401);
 
-    // 먼저 누른 쪽만 적용: 웹과 Slack이 동시에 승인
+    // Slack 버튼 요청(예전 메시지 등)이 와도 아무것도 실행하지 않고 '자세히 보기'로 안내만
     const sb = slackBody(id, 0);
-    const [webRes, slackRes] = await Promise.all([
-      post(`/api/incidents/${id}/decision`, JSON.stringify({ choice: 'approve', action: 'rollback', step: 0 }), { 'Content-Type': 'application/json', Cookie: cookie }),
-      post('/slack/actions', sb, signed(sb)),
-    ]);
-    assert.equal(slackRes.status, 200);
+    assert.equal((await post('/slack/actions', sb, signed(sb))).status, 200);
     await new Promise((r) => setTimeout(r, 100));
+    assert.equal(executed.length, 0, 'Slack 요청으로는 실행 안 함');
+    assert.equal(app.store.get(id).decision.status, '대기', 'Slack 요청으로는 결정도 안 바뀜');
+    assert.ok(slack.calls.some((c) => c.kind === 'notify' && c.text.includes('Slack에서는 조치를 승인하지 않음') && c.text.includes(`/incidents/${id}`)));
+    assert.ok(app.store.auditOf(id).some((e) => e.type === 'slack_ignored' && e.by === 'lee'));
+
+    // 먼저 누른 한 명만 적용: 웹에서 두 사람이 동시에 승인
+    const auditBefore = app.store.auditOf(id);
+    const dec = (c) => post(`/api/incidents/${id}/decision`, JSON.stringify({ choice: 'approve', action: 'rollback', step: 0 }), { 'Content-Type': 'application/json', Cookie: c });
+    const [ra, rb] = await Promise.all([dec(cookie), dec(cookie2)]);
+    assert.deepEqual([ra.status, rb.status].sort(), [200, 409], '한 명만 성공, 다른 한 명은 이미 처리됨');
     await app.flow.idle(id);
     assert.equal(executed.length, 1, '조치는 1번만 실행'); assert.deepEqual(executed[0], ['rollback', 'checkoutservice']);
     const inc = app.store.get(id);
-    assert.equal(inc.decisions.length, 1);
-    const winner = inc.decision.via;
-    if (winner === '웹') {
-      assert.equal(webRes.status, 200);
-      assert.ok(slack.calls.some((c) => c.kind === 'notify' && /이미 처리됨 \(김온콜, 웹, \d\d:\d\d\)/.test(c.text)), 'Slack 쪽에 이미 처리됨 안내');
-    } else {
-      assert.equal(webRes.status, 409); assert.ok((await webRes.json()).error.startsWith('이미 처리됨 (lee, Slack'));
-    }
-    // 웹 결정이면 Slack 메시지를 '승인됨 · 누가 · 웹'으로 고침
+    assert.equal(inc.decisions.length, 1); assert.equal(inc.decision.via, '웹');
+    const by = inc.decision.by;
+    assert.ok((await (ra.status === 409 ? ra : rb).json()).error.startsWith(`이미 처리됨 (${by}, 웹`));
+    // Slack에는 상태만: 원래 메시지를 '승인됨 · 누가 · 언제 · 무엇'으로 고침 (버튼 없음)
     const upd = slack.calls.filter((c) => c.kind === 'update').pop();
-    assert.ok(textOf(upd.msg).includes(`승인됨 · ${inc.decision.by} · ${winner}`)); assert.ok(!textOf(upd.msg).includes('"approve"'), '승인 버튼 사라짐');
+    assert.ok(new RegExp(`승인됨 · ${by} · \\d\\d:\\d\\d · 롤백 실행`).test(textOf(upd.msg)), textOf(upd.msg));
+    assert.ok(!/"(approve|alt|reject)"/.test(textOf(upd.msg)));
     // 스레드 답글: 승인, 실행, 회복 확인(상세 링크)
     const replies = slack.calls.filter((c) => c.kind === 'reply').map((c) => textOf(c.msg));
+    assert.ok(replies.some((t) => new RegExp(`승인됨 · ${by} · \\d\\d:\\d\\d · 롤백 실행`).test(t)));
     assert.ok(replies.some((t) => t.includes('롤백 실행 완료 (v2.14.0 → v1). 3분간 회복 여부 확인 중')));
     assert.ok(replies.some((t) => t.includes('회복 확인') && t.includes(`/incidents/${id}`)));
+    assert.ok(replies.every((t) => !/"(approve|alt|reject)"/.test(t)), '스레드 답글에도 승인 버튼 없음');
     assert.equal(inc.phase, 'recovered');
     // 늦게 누른 것 다시 → 409, 실행 없음
     const late = await post(`/api/incidents/${id}/decision`, JSON.stringify({ choice: 'reject', step: 0 }), { 'Content-Type': 'application/json', Cookie: cookie });
     assert.equal(late.status, 409); assert.equal(executed.length, 1);
     const page = await (await get(`/incidents/${id}`)).text();
-    assert.ok(page.includes(`${inc.decision.by} 롤백 승인 (${winner})`), '상세 페이지에 결정 반영');
+    assert.ok(page.includes(`${by} 롤백 승인 (웹)`), '상세 페이지에 결정 반영');
+
+    // 감사 로그: 추가만 되고(앞부분 그대로), 시간 순서 = 알람 → Slack → AI → 조회 → 결정 → 실행 → 회복 판정
+    const trail = app.store.auditOf(id);
+    assert.deepEqual(trail.slice(0, auditBefore.length), auditBefore, '이전 기록은 바뀌지 않음');
+    const at = (pred) => trail.findIndex(pred);
+    const order = [
+      at((e) => e.type === 'alert'), at((e) => e.type === 'slack' && e.text.includes('1차 알림 전송')), at((e) => e.type === 'ai'),
+      at((e) => e.type === 'view' && e.by === '김온콜'), at((e) => e.type === 'decision' && e.by === by && e.demo === false && e.action === 'rollback'),
+      at((e) => e.type === 'action_result' && e.ok && e.command === 'fake rollback checkoutservice'), at((e) => e.type === 'recovery' && e.recovered === true),
+    ];
+    assert.ok(order.every((i) => i >= 0), JSON.stringify(order));
+    assert.deepEqual([...order].sort((x, y) => x - y), order, '시간순');
+    assert.ok(trail.some((e) => e.type === 'decision_rejected'), '늦게 누른 사람도 기록');
+    assert.ok(trail.every((e, i) => i === 0 || e.at >= trail[i - 1].at));
+    assert.ok(page.includes('진행 기록 (감사 로그)') && page.includes('롤백 실행 완료'), '상세의 진행 기록 = 감사 로그');
 
     // 미회복 → 다음 조치 승인 요청 (2번째 단계), 허용 안 된 조치는 거절
     recover = false;
@@ -165,7 +198,8 @@ async function main() {
     assert.equal(r2.status, 200); await app.flow.idle(id2);
     let inc2 = app.store.get(id2);
     assert.equal(inc2.step, 1); assert.equal(inc2.phase, 'pending'); assert.equal(inc2.proposal.type, 'rollback', 'AI 제안(롤백)을 다음 조치로');
-    assert.ok(slack.calls.some((c) => c.kind === 'reply' && textOf(c.msg).includes(`${id2}|1|rollback`)), '스레드에 다음 조치 승인 버튼');
+    const nextReply = slack.calls.filter((c) => c.kind === 'reply').map((c) => textOf(c.msg)).pop();
+    assert.ok(nextReply.includes('자세히 보기에서 승인') && nextReply.includes(`/incidents/${id2}`) && !nextReply.includes('|1|'), '스레드에는 다음 조치 링크만');
     const evil = await post(`/api/incidents/${id2}/decision`, JSON.stringify({ choice: 'alt', action: 'delete_db', step: 1 }), { 'Content-Type': 'application/json', Cookie: cookie });
     assert.equal(evil.status, 400); assert.equal(executed.length, 2);
     const old = await post(`/api/incidents/${id2}/decision`, JSON.stringify({ choice: 'approve', step: 0 }), { 'Content-Type': 'application/json', Cookie: cookie });
@@ -174,6 +208,16 @@ async function main() {
     // 로그인 실패가 많으면 막음 (같은 IP 10분에 5번)
     for (let i = 0; i < 5; i++) await post('/login', form('x', 'nope'), { 'Content-Type': 'application/x-www-form-urlencoded' });
     assert.equal((await post('/login', form('x', PASSWORD), { 'Content-Type': 'application/x-www-form-urlencoded' })).status, 429, '맞는 비밀번호도 잠시 막힘');
+    // 프록시 뒤(TRUST_PROXY=1)에서는 X-Forwarded-For 첫 주소로 사람을 구분 (안 켜면 이 헤더는 무시)
+    const px = createApp({ stateFile: path.join(tmp, 'px.json'), auditFile: path.join(tmp, 'px.jsonl'), slack: fakeSlack(), quiet: true, trustProxy: true, auth: require('./lib/auth.js').makeAuth({ password: PASSWORD, secret: 'y'.repeat(32) }) });
+    await new Promise((r) => px.server.listen(0, r));
+    const PX = `http://127.0.0.1:${px.server.address().port}`;
+    const pxLogin = (pw, ip) => fetch(PX + '/login', { method: 'POST', body: form('x', pw), redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Forwarded-For': `${ip}, 10.0.0.1` } });
+    try {
+      for (let i = 0; i < 5; i++) await pxLogin('nope', '203.0.113.1');
+      assert.equal((await pxLogin(PASSWORD, '203.0.113.1')).status, 429, '같은 사람은 막힘');
+      assert.equal((await pxLogin(PASSWORD, '203.0.113.2')).status, 303, '다른 사람은 로그인 가능');
+    } finally { px.server.close(); }
     console.log('웹 테스트 통과');
   } finally {
     app.server.close();

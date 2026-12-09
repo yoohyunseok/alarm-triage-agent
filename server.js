@@ -5,12 +5,13 @@
 //   GET  /verify              → 검증 결과 (evaluate.js로 계산)
 //   GET/POST /login, POST /logout → 온콜 로그인 (ONCALL_PASSWORD)
 //   POST /api/incidents/:id/decision → 웹 승인·다른 조치·거절 (로그인한 온콜만)
-//   POST /slack/actions       ← Slack 앱 Interactivity 주소 (버튼을 누르면 Slack이 여기로 보냄)
+//   POST /slack/actions       ← Slack 앱 Interactivity 주소 (선택). Slack에서는 조치를 승인하지 않으므로 요청이 와도 실행 없이 안내만 함
 //   POST /alertmanager        ← Alertmanager webhook_config의 url로 이 주소를 넣으면 된다
 //   GET  /api/audit           → 감사 기록
 //   GET  /index.html          → 이전 데모 화면
-// 순서: 알람 수신 → 규칙 판정 즉시 → Slack 1차 알림 → AI 조사(시간 제한) → 같은 메시지에 AI 결과 덧붙임 → Slack·웹 중 먼저 누른 결정만 적용
-// .env: PUBLIC_BASE_URL, ONCALL_PASSWORD, SESSION_SECRET, SLACK_BOT_TOKEN·SLACK_CHANNEL(또는 SLACK_WEBHOOK_URL), SLACK_SIGNING_SECRET, AI_TIMEOUT_S, PORT
+// 순서: 알람 수신 → 규칙 판정 즉시 → Slack 1차 알림 → AI 조사(시간 제한) → 같은 메시지에 AI 결과 덧붙임
+//       → Slack '자세히 보기'로 웹 상세 화면 → 영향·근거·위험·권한 확인 후 승인 (먼저 누른 한 명만 적용) → Slack에는 상태만 알림
+// .env: PUBLIC_BASE_URL, TRUST_PROXY(프록시 뒤면 1), ONCALL_PASSWORD, SESSION_SECRET, SLACK_BOT_TOKEN·SLACK_CHANNEL(또는 SLACK_WEBHOOK_URL), SLACK_SIGNING_SECRET, AI_TIMEOUT_S, PORT
 // 시험용 쿼리: /alertmanager?ai=off (AI 실패 흉내) · ?timeout_s=5 (짧은 시간 제한)
 const http = require('http');
 const fs = require('fs');
@@ -45,9 +46,11 @@ function createApp({
   baseUrl = process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`,
   slack = makeSlackClient(),
   execute = (type, svc) => require('./live/ops.js').execute(type, svc),
+  plan = (type, svc) => require('./live/ops.js').plan(type, svc), // 실행 없이 명령 문자열만 (승인 전 확인용)
   watchRecovery = (o) => require('./live/recovery.js').watch(o),
   auth = makeAuth({ secure: /^https:/.test(process.env.PUBLIC_BASE_URL || '') }),
   slackSecret = process.env.SLACK_SIGNING_SECRET,
+  trustProxy = process.env.TRUST_PROXY === '1', // Caddy 같은 프록시 뒤에서만 켬: X-Forwarded-For 첫 주소를 접속 IP로 (로그인 실패 제한용)
   quiet = false,
 } = {}) {
   const store = makeStore(stateFile);
@@ -93,7 +96,7 @@ function createApp({
   const send = (res, status, body, type = 'text/html; charset=utf-8', headers = {}) => { res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', ...headers }); res.end(body); };
   const json = (res, status, obj) => send(res, status, JSON.stringify(obj), 'application/json; charset=utf-8');
   const readBody = (req, max = 5e6) => new Promise((ok, fail) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > max) { fail(new Error('too large')); req.destroy(); } }); req.on('end', () => ok(b)); req.on('error', fail); });
-  const ipOf = (req) => req.socket.remoteAddress || '';
+  const ipOf = (req) => (trustProxy && req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : req.socket.remoteAddress || '');
   const sameOrigin = (req) => !req.headers.origin || new URL(req.headers.origin).host === req.headers.host;
   const safeNext = (n) => (typeof n === 'string' && /^\/(?!\/)/.test(n) ? n : '/');
 
@@ -128,6 +131,10 @@ function createApp({
         const vm = Model.detail(store, decodeURIComponent(m[1]));
         if (!vm) return send(res, 404, Pages.listPage({ data: Model.listData(store, 'live'), filter: 'live', ...page }).replace('<h1>장애 목록</h1>', '<h1>없는 장애</h1>'));
         const real = !!user && vm.source === 'server';
+        if (vm.source === 'server') {
+          if (user) { flow.viewed(vm.id, user.name); vm.timeline = Model.detail(store, vm.id).timeline; } // 조회 기록은 로그인한 온콜만
+          if (vm.action) vm.action.commands = Object.fromEntries(vm.action.allowed.map((t) => { try { const p = plan(t, vm.action.svc); return [t, p.command || p.note]; } catch (e) { return [t, `명령 확인 실패: ${e.message}`]; } }));
+        }
         return send(res, 200, Pages.detailPage({ vm, real, ...page }));
       }
       // ── 로그인 ──
@@ -155,18 +162,20 @@ function createApp({
         const inc = store.get(decodeURIComponent(im[1]));
         return inc ? json(res, 200, { id: inc.id, phase: inc.phase, step: inc.step, decision: inc.decision }) : json(res, 404, { ok: false });
       }
-      // ── Slack 버튼 (Interactivity) ──
+      // ── Slack Interactivity (선택) ──
+      // Slack은 알림·진입점만. 링크 버튼 클릭 확인이나 예전 메시지의 승인 버튼 요청이 와도 아무 조치도 실행하지 않는다.
       if (req.method === 'POST' && u.pathname === '/slack/actions') {
         const raw = await readBody(req, 1e6);
         if (!verifyRequest({ headers: req.headers, body: raw, secret: slackSecret })) { audit('slack_rejected', { reason: '서명 확인 실패' }); return send(res, 401, 'bad signature', 'text/plain'); }
         let p; try { p = JSON.parse(new URLSearchParams(raw).get('payload')); } catch { return send(res, 400, 'bad payload', 'text/plain'); }
         send(res, 200, '', 'text/plain'); // Slack은 3초 안에 응답을 받아야 해서 먼저 200
         const act = (p.actions || [])[0];
-        if (!act || !['approve', 'alt', 'reject'].includes(act.action_id)) return;
-        const [id, step, type] = String(act.action_id === 'alt' ? (act.selected_option || {}).value : act.value).split('|');
-        const by = (p.user && (p.user.name || p.user.username || p.user.id)) || 'Slack 사용자';
-        flow.decide(id, { choice: act.action_id, action: type, step: Number(step), by, via: 'Slack', responseUrl: p.response_url })
-          .catch((e) => audit('error', { error: e.message }));
+        if (!act || act.action_id === 'open_detail') return; // 링크 버튼: Slack이 브라우저로 상세 화면을 열어 줌
+        const by = String((p.user && (p.user.name || p.user.username || p.user.id)) || 'Slack 사용자').slice(0, 40);
+        const id = String(act.value || '').split('|')[0];
+        audit('slack_action_ignored', { incident: id || null, by, action_id: act.action_id });
+        if (id && store.get(id)) store.appendAudit(id, { type: 'slack_ignored', by, text: `${by} Slack 버튼 요청 무시 (Slack에서는 조치 승인 안 함)` });
+        if (p.response_url) slack.notify(p.response_url, `Slack에서는 조치를 승인하지 않음. '자세히 보기'에서 영향·근거·위험·권한 확인 후 승인${id && store.get(id) ? `: ${flow.detailUrl(id)}` : ''}`).catch((e) => audit('slack_failed', { stage: 'notify', error: e.message }));
         return;
       }
       // ── 정적 파일 (이전 데모 화면, web/site.*). 숨김 파일·상태 파일·프로젝트 밖 경로는 막음 ──
@@ -188,7 +197,7 @@ if (require.main === module) {
   app.server.listen(PORT, () => {
     const base = process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`;
     console.log(`온콜 웹사이트·알람 수신 서버: ${base}  (Alertmanager 웹훅 주소: ${base}/alertmanager)`);
-    console.log(`Slack: ${makeSlackClient().mode === 'bot' ? '봇 토큰 (메시지 고치기·스레드 답글 가능)' : makeSlackClient().mode === 'webhook' ? '웹훅 (보내기만)' : '연결 안 됨 (화면 출력만)'} · Slack 버튼: ${process.env.SLACK_SIGNING_SECRET ? `${base}/slack/actions` : '꺼짐 (SLACK_SIGNING_SECRET 없음)'} · 온콜 로그인: ${app.auth.enabled ? '켜짐' : '꺼짐 (ONCALL_PASSWORD 없음)'} · AI 시간 제한 ${Number(process.env.AI_TIMEOUT_S || 180)}초`);
+    console.log(`Slack: ${makeSlackClient().mode === 'bot' ? '봇 토큰 (메시지 고치기·스레드 답글 가능)' : makeSlackClient().mode === 'webhook' ? '웹훅 (보내기만)' : '연결 안 됨 (화면 출력만)'} · Slack Interactivity(선택): ${process.env.SLACK_SIGNING_SECRET ? `${base}/slack/actions` : '꺼짐'} · 온콜 로그인: ${app.auth.enabled ? '켜짐' : '꺼짐 (ONCALL_PASSWORD 없음)'} · AI 시간 제한 ${Number(process.env.AI_TIMEOUT_S || 180)}초`);
   });
 }
 module.exports = { createApp, loadDataset };

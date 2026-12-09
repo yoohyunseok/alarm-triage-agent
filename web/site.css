@@ -53,7 +53,7 @@ details.call{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}det
 pre{overflow:auto;background:var(--c-gray);padding:10px;border-radius:10px;font-size:12px;max-height:300px;white-space:pre-wrap;word-break:break-all}
 details.more h2{font-size:18px;margin:22px 0 10px}
 .pill{background:#fff;color:var(--blue-d);font-size:12px;font-weight:700;padding:6px 12px;border-radius:999px}.pill.real{background:var(--blue);color:#fff}
-.small-cards{font-size:14px;line-height:1.6}.mini{background:#fff;border-radius:16px;padding:14px 16px}.mk{color:var(--mute);font-size:12px;font-weight:700}
+.mk{color:var(--mute);font-size:12px;font-weight:700}
 .panel{background:#fff;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:12px}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
 button{font:inherit;font-size:15px;padding:11px 20px;border-radius:999px;border:1px solid #dfe3ea;background:#fff;color:var(--ink);cursor:pointer;min-height:44px}
@@ -72,3 +72,4 @@ select,input{font:inherit;font-size:16px;min-height:44px;border-radius:12px;bord
 @media(max-width:600px){h1{font-size:24px}.banner h1{font-size:22px}.big{font-size:26px}
 table.list thead{display:none}table.list tr{display:grid;padding:10px 14px;border-bottom:1px solid var(--line)}table.list td{border:0;padding:3px 0 3px 5.5em;position:relative}
 table.list td::before{content:attr(data-l);position:absolute;left:0;color:var(--mute);font-size:12px;font-weight:500;padding-top:2px}.tl li{grid-template-columns:64px minmax(0,1fr)}}
+.check{margin:12px 0}.checks{margin:6px 0 0;display:grid;gap:8px}.checks>div{display:grid;grid-template-columns:72px 1fr;gap:10px;font-size:14px;line-height:1.55}.checks dt{font-weight:700;color:var(--ink,#1b2333)}.checks dd{margin:0;overflow-wrap:anywhere}.checks code{font-size:12.5px;background:#f2f4f8;border-radius:8px;padding:2px 6px}

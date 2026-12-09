@@ -115,9 +115,10 @@ function liveVM(run) {
     summary: { team: d.team, root: j.root, did: acts.map((a) => didText(a.type, a.result)).join(' → ') || '-', next: rec ? T.todo[0] : '담당자 직접 확인' },
     impact: impactOf(d, r), rule: ruleOf(r), cause: causeOf(r, run.episode.meta && run.episode.meta.deploys),
     action: {
-      type: j.action.type, svc: j.root, label: `${j.root} ${A[j.action.type]}`, effect: j.action.expected_effect, reversible: reversibleText(j.action.type, run.episode.meta && run.episode.meta.deploys, j.root),
+      type: j.action.type, svc: j.root, label: `${j.root} ${A[j.action.type]}`, effect: j.action.expected_effect, reversible: reversibleText(j.action.type, run.episode.meta && run.episode.meta.deploys, j.root), reversibles: Object.fromEntries(['rollback', 'restart', 'scaleout'].map((x) => [x, reversibleText(x, run.episode.meta && run.episode.meta.deploys, j.root)])),
       fallback: A[j.fallback] || '-', allowed: ((Core.RUNBOOK[j.root] || {}).actions || []).filter((t) => ACT[t]), step: 0,
       recorded: { decisions, actions: acts.map((a) => ({ ...a, text: `${didText(a.type, a.result)} 실행 완료` })) },
+      commands: Object.fromEntries(acts.filter((a) => a.result && a.result.command).map((a) => [a.type, a.result.command])), // 기록된 실제 명령
     },
     recovery: rec ? {
       head: surge ? `${A[acts[acts.length - 1].type]} 뒤 알람 해제 기준 아래로 회복 (트래픽 급증 중)` : `${A[acts[acts.length - 1].type]} ${Math.round(afterRec)}분 뒤 평소 수준으로 회복`,
@@ -201,7 +202,7 @@ function expVM(ep, r) {
     summary: { team: d ? d.team : '-', root: r.root || '-', did: page ? `${ACT[r.action.type]} (모의)` : '-', next: page ? (sim.ok ? '장애 회고 작성' : `${A[r.fallback] || '담당자 확인'} 승인 요청`) : r.verdict === '대시보드' ? '근무 시간에 확인' : '-' },
     impact: d ? impactOf(d, r) : { head: '알람 없음', lines: [] }, rule: ruleOf(r), cause: r.mode === 'llm' ? causeOf(r, ep.meta.deploys) : null,
     action: page ? {
-      type: r.action.type, svc: r.root, label: `${r.root} ${A[r.action.type]}`, effect: r.action.expected_effect, reversible: reversibleText(r.action.type, ep.meta.deploys, r.root),
+      type: r.action.type, svc: r.root, label: `${r.root} ${A[r.action.type]}`, effect: r.action.expected_effect, reversible: reversibleText(r.action.type, ep.meta.deploys, r.root), reversibles: Object.fromEntries(['rollback', 'restart', 'scaleout'].map((x) => [x, reversibleText(x, ep.meta.deploys, r.root)])),
       fallback: A[r.fallback] || '-', allowed: Object.keys(sims), step: 0,
       sims: Object.fromEntries(Object.entries(sims).map(([k, s]) => [k, { ok: s.ok, text: `${S(r.root)} ${A[k]} 모의 실행 · ${s.ok ? '회복' : '회복 안 됨'} (${S(s.watch)} ${s.label} ${s.before}${s.unit} → ${s.after[s.after.length - 1]}${s.unit})` }])),
     } : null,
@@ -217,7 +218,7 @@ function expVM(ep, r) {
 }
 
 // ── 서버가 처리한 장애 (Alertmanager 웹훅으로 들어온 것) ──
-function serverVM(inc) {
+function serverVM(inc, trail = []) {
   const r = inc.result;
   const ep = { id: inc.dataset || inc.id, title: inc.title, alerts: inc.alerts };
   const d = r.groups && r.groups.length ? Slack.describe(ep, r) : null;
@@ -250,19 +251,20 @@ function serverVM(inc) {
     summary: { team: d ? d.team : '-', root: r.root || '-', did: inc.actions.map((a) => didText(a.type, a.result)).join(' → ') || '-', next: inc.phase === 'recovered' ? '장애 회고 작성' : inc.phase === 'pending' ? `${A[prop.type]} 승인` : st },
     impact: d ? impactOf(d, r) : { head: inc.title, lines: [] }, rule: ruleOf(r), cause: r.calls && r.calls.length ? causeOf(r, inc.deploys) : r.aiFailed ? causeOf(r, inc.deploys) : null,
     action: prop ? {
-      type: prop.type, svc: prop.svc, label: `${prop.svc} ${A[prop.type]}`, effect: inc.step === 0 ? r.action.expected_effect : '이전 조치로 회복되지 않아 다음 조치', reversible: reversibleText(prop.type, inc.deploys, prop.svc),
+      type: prop.type, svc: prop.svc, label: `${prop.svc} ${A[prop.type]}`, effect: inc.step === 0 ? r.action.expected_effect : '이전 조치로 회복되지 않아 다음 조치', reversible: reversibleText(prop.type, inc.deploys, prop.svc), reversibles: Object.fromEntries(['rollback', 'restart', 'scaleout'].map((x) => [x, reversibleText(x, inc.deploys, prop.svc)])),
       fallback: A[r.fallback] || '-', allowed: ((Core.RUNBOOK[prop.svc] || {}).actions || ['restart', 'scaleout', 'rollback']).filter((t) => ACT[t]), step: inc.step,
       decision: inc.decision, decisions: inc.decisions, actions: inc.actions.map((a) => ({ type: a.type, at: a.at, text: a.error ? `${A[a.type]} 실행 실패: ${a.error}` : `${didText(a.type, a.result)} 실행 완료`, command: a.result && a.result.command })),
     } : null,
     recovery,
-    timeline: inc.log.map((l) => ({ t: hhmmss(l.t), text: l.text, strong: !!l.by })),
+    timeline: trail.map((e) => ({ t: hhmmss(e.at), text: e.text, strong: ['decision', 'recovery'].includes(e.type) })), // 감사 로그 (추가만 하는 파일)
+    timelineTitle: '진행 기록 (감사 로그)',
     todo: inc.phase === 'recovered' ? ['장애 회고 작성'] : inc.phase === 'pending' ? [`${A[prop.type]} 승인 여부 결정`] : inc.phase === 'gave_up' || inc.phase === 'failed' ? ['담당자가 직접 조사'] : [],
   };
 }
 
 // ── 목록·요약 ──
 function listData(store, filter) {
-  const live = [...loadLiveRuns().map(liveVM), ...store.list().filter((i) => i.result && i.result.verdict === '즉시 호출').map(serverVM)].sort((a, b) => b.startedAt - a.startedAt);
+  const live = [...loadLiveRuns().map(liveVM), ...store.list().filter((i) => i.result && i.result.verdict === '즉시 호출').map((i) => serverVM(i))].sort((a, b) => b.startedAt - a.startedAt);
   const rec = live.filter((x) => x.recoverMin != null && x.status === '회복');
   const cards = {
     active: live.filter((x) => x.statusTone === 'wait').length,
@@ -276,7 +278,7 @@ function listData(store, filter) {
 }
 function detail(store, id) {
   const inc = store.get(id);
-  if (inc) return serverVM(inc);
+  if (inc) return serverVM(inc, store.auditOf(id));
   const run = loadLiveRuns().find((r) => r.id === id);
   if (run) return liveVM(run);
   const E = experiments();

@@ -126,10 +126,13 @@
 
 ### 12/9 추가: 온콜용 장애 웹사이트 (브랜치 web-incident-pages)
 - 화면(`web/`): 장애 목록(`/`), 장애 상세(`/incidents/:id`), 검증 결과(`/verify`, evaluate.js 계산값). 서버에서 HTML을 그림(`web/pages.js`), 데이터는 `web/model.js`.
-- 결정 저장(`lib/store.js`): 장애별 결정을 JSON 파일 한 곳에 저장, '대기'일 때만 받아들임 → Slack·웹 중 먼저 누른 쪽만 적용, 조치 1번만 실행.
-- 흐름(`lib/incident-flow.js`): 알람 → 장애 기록 → Slack 1차 → 같은 메시지에 AI 결과 → 결정 → `live/ops.js` 조치 → `live/recovery.js` 회복 판정(run.js와 같은 기준) → 미회복 시 다음 조치 승인 요청.
-- 로그인(`lib/auth.js`): `ONCALL_PASSWORD`, 서명된 httpOnly 쿠키, 실패 10분 5회 제한. Slack 버튼(`POST /slack/actions`)은 `SLACK_SIGNING_SECRET` 서명 확인.
-- `.env` 추가 항목: `PUBLIC_BASE_URL`, `ONCALL_PASSWORD`, `SESSION_SECRET`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL`, `SLACK_SIGNING_SECRET`.
+- **Slack은 진입점, 승인은 웹 (12/9 사수 의견 반영):** Slack 메시지에는 승인·다른 조치·거절 버튼이 없고 '자세히 보기에서 승인' 링크만 있음. 실제 조치 승인·감사 로그·위험 근거 확인은 웹 상세 화면 한 곳. 웹에서 승인·실행·회복이 일어나면 Slack에는 상태만 알림(메시지 갱신 "승인됨 · 김OO · 14:51 · 롤백 실행", 스레드 답글).
+- 결정 저장(`lib/store.js`): 장애별 결정을 JSON 파일 한 곳에 저장, '대기'일 때만 받아들임 → 웹에서 여러 명이 동시에 눌러도 먼저 누른 한 명만 적용, 조치 1번만 실행.
+- 감사 로그(`lib/store.js` appendAudit): 장애별로 알람 수신, Slack 전송, 상세 화면 조회(로그인한 사람만, 10분에 1번), 결정(누가·언제·무엇·데모 여부), 실행 명령과 결과, 회복 판정을 `data/state/incidents-audit.jsonl`에 추가만 함(수정·삭제 없음). 상세 화면 '진행 기록 (감사 로그)'. 데모 재생은 서버에 기록 안 함.
+- 상세 화면 '승인 전 확인': 영향·근거·위험·권한 + 실행될 명령(`live/ops.js` `plan()`, 실행 없이 명령 문자열만). 확인 창에도 같은 요약.
+- 흐름(`lib/incident-flow.js`): 알람 → 장애 기록 → Slack 1차 → 같은 메시지에 AI 결과 → 웹 결정 → `live/ops.js` 조치 → `live/recovery.js` 회복 판정(run.js와 같은 기준) → 미회복 시 다음 조치 승인 요청(Slack에는 링크만).
+- 로그인(`lib/auth.js`): `ONCALL_PASSWORD`, 서명된 httpOnly 쿠키, 실패 10분 5회 제한. 프록시 뒤면 `TRUST_PROXY=1`(X-Forwarded-For 첫 주소로 구분). `POST /slack/actions`는 선택: 서명 확인 후 아무것도 실행하지 않고 '자세히 보기'로 안내만.
+- `.env` 추가 항목: `PUBLIC_BASE_URL`, `TRUST_PROXY`, `ONCALL_PASSWORD`, `SESSION_SECRET`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL`, `SLACK_SIGNING_SECRET`(선택).
 - 테스트: `npm test` = `test.js` + `test_web.js`(가짜 Slack·실행기).
 
 ## 4. 코드 구조
