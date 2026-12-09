@@ -96,5 +96,49 @@ function fake(root, verdict) {
   assert.equal(r2.verdict, '즉시 호출', '하한선: 못 낮춤'); assert.equal(r2.review, true);
   const r3 = await investigate(byId.S2_dev_env, { client: { beta: { messages: { create: () => { throw new Error('호출되면 안 됨'); } } } } });
   assert.equal(r3.verdict, '무시');
+
+  // AI 실패 대비: AI가 오류·느림이어도 규칙 판정이 그대로 나옴
+  const { triage } = require('./lib/agent.js');
+  const s1 = byId.S1_deploy_rollback, floor1 = Core.ruleJudge(s1).verdict;
+  let ruleFirst = null;
+  const f1 = await triage(s1, { makeClient: () => { throw new Error('AI 서버 연결 실패'); }, onRule: (r) => { ruleFirst = r.verdict; } });
+  assert.equal(ruleFirst, floor1, '규칙 판정이 AI보다 먼저 나감');
+  assert.equal(f1.aiFailed, true); assert.equal(f1.verdict, floor1); assert.equal(f1.aiFailKind, 'AI 서버 연결 실패'); assert.ok(f1.owner);
+  const hang = { beta: { messages: { create: () => new Promise(() => {}) } } }; // 영원히 답이 없는 AI
+  const t0 = Date.now();
+  const f2 = await triage(s1, { client: hang, timeoutMs: 300 });
+  assert.equal(f2.aiFailed, true); assert.equal(f2.aiFailKind, '시간 초과'); assert.equal(f2.verdict, floor1); assert.ok(Date.now() - t0 < 2000, '시간 제한에서 바로 멈춤');
+  const f3 = await triage(s1, { client: { beta: { messages: { create: async () => { throw new Error('모든 Gemini 모델의 무료 일일 한도 소진'); } } } } });
+  assert.equal(f3.aiFailKind, '무료 한도 초과'); assert.equal(f3.verdict, floor1);
+  const ok1 = await triage(ep, { client: fake('currencyservice', '즉시 호출') });
+  assert.equal(ok1.aiFailed, undefined); assert.ok(ok1.elapsedMs >= 0, '조사 시간 기록');
+  const evFail = evaluate(episodes, episodes.map((e) => Core.ruleJudge(e)));
+  assert.equal(evFail.agent.missed, 0, 'AI가 전부 실패해도 놓친 장애 0');
+
+  // Alertmanager 웹훅: 보내고 받으면 같은 판정 (38건 전부)
+  const AM = require('./lib/alertmanager.js');
+  const loadDataset = (id) => { const sc = scen.find((x) => x.id === id); return { caseData: cases[sc ? sc.base : id], scenario: sc || null }; };
+  for (const e of episodes) {
+    const hook = JSON.parse(JSON.stringify(AM.toWebhook(e.alerts, { dataset: e.id })));
+    assert.equal(hook.version, '4'); assert.ok(hook.alerts.every((a) => typeof a.labels.alertname === 'string' && a.endsAt));
+    const { episode } = AM.episodeFromWebhook(hook, { loadDataset });
+    if (!e.alerts.length) continue;
+    const a1 = Core.ruleJudge(e), a2 = Core.ruleJudge(episode);
+    assert.equal(a2.verdict, a1.verdict, e.id + ' 웹훅 판정'); assert.equal(a2.owner, a1.owner, e.id + ' 웹훅 담당');
+  }
+  // 회사 라벨이 달라도(job) 받기, 형식 오류는 이유와 함께 거절
+  const ext = AM.fromWebhook({ alerts: [{ status: 'firing', labels: { alertname: 'HighLatency', job: 'checkout', scope: 'user' }, annotations: { summary: 'p90 2s' }, startsAt: new Date(Date.now() - 6 * 60e3).toISOString() }] });
+  assert.equal(ext.alerts[0].labels.service, 'checkout'); assert.equal(ext.alerts[0].labels.env, 'prod'); assert.ok(ext.alerts[0].annotations.firingBuckets >= 11, '시작 시각으로 지속 시간 계산');
+  assert.throws(() => AM.fromWebhook({ foo: 1 }), /alerts/);
+  assert.throws(() => AM.fromWebhook({ alerts: [{ labels: { service: 'x' } }] }), /alertname/);
+
+  // Slack 메시지: 1차(규칙) / 2차(AI 결과 승인 버튼) / 실패 안내
+  const Slack = require('./lib/slack.js');
+  const m1 = Slack.ruleMessage(s1, Core.ruleJudge(s1));
+  assert.ok(m1.text.includes('즉시 호출') && m1.blocks.length >= 2);
+  const m2 = Slack.aiMessage(s1, { ...r1, verdict: '즉시 호출' }, { demoUrl: 'https://demo.example/' });
+  const btns = m2.blocks.find((b) => b.type === 'actions').elements;
+  assert.deepEqual(btns.map((b) => b.action_id), ['approve', 'alt', 'reject']); assert.ok(btns[0].url.endsWith('#ep-' + s1.id));
+  assert.ok(Slack.aiMessage(s1, f1).text.includes('AI 조사 실패, 규칙 판정만 적용'));
   console.log('모든 테스트 통과');
 })().catch((e) => { console.error(e); process.exit(1); });

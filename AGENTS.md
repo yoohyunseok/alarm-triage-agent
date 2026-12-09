@@ -115,6 +115,15 @@
 
 ---
 
+### 12/8 추가: AI 실패 대비 + 현업 도구 연결 (설계 합의 후 구현)
+- `lib/agent.js` `triage()`: 규칙 판정을 먼저 내보내고(onRule), AI 조사는 시간 제한(`AI_TIMEOUT_S`, 기본 180초) 안에서만. 시간 초과·오류·한도 초과면 `aiFailed` + "AI 조사 실패, 규칙 판정만 적용". 담당자는 처음 울린 서비스 기준.
+- 조사 시간: `node scripts/measure.js` → `data/timing.json/js` (녹화본과 별도). 실제 환경 기록 49·51·197초.
+- `lib/alertmanager.js`: Alertmanager webhook v4 ↔ 내부 알람. 서비스 라벨은 service/job/app/container. `dataset` 라벨이 데이터 원천(데모용) 지정.
+- `server.js`: `POST /alertmanager` 수신 → 규칙 판정 → Slack 1차 → AI → Slack 2차. `data/audit.jsonl` 감사 기록. 데모 화면도 같이 제공.
+- `lib/slack.js`: Block Kit 메시지. 화면의 Slack 카드도 같은 함수. 버튼은 승인 화면 링크(Interactivity는 공개 서버가 필요해 미구현).
+- 화면: 상단 'AI 장애 가정' 토글, 상세의 Slack 메시지 카드·감사 기록, 비교 결과의 'AI가 멈추면?' 카드.
+- `.env` 추가 항목: `SLACK_WEBHOOK_URL`, `DEMO_URL`, `AI_TIMEOUT_S`.
+
 ## 4. 코드 구조
 
 | 경로 | 역할 |

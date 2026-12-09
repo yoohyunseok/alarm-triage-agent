@@ -133,6 +133,34 @@ npx serve .          # 또는 index.html을 브라우저로 바로 열기
 Gemini 무료 한도가 차면 다른 무료 모델로 자동으로 넘어갑니다.
 </details>
 
+<details open>
+<summary><b>현업 도구에 붙이기: Prometheus Alertmanager → 에이전트 → Slack</b></summary>
+
+실제 회사는 Prometheus가 지표를 보고 알람을 만들고, Alertmanager가 그 알람을 Slack 등으로 보냅니다. 이 에이전트는 **Alertmanager 웹훅 형식을 그대로 받습니다.** Alertmanager 설정에 주소 한 줄만 추가하면 붙습니다.
+
+```yaml
+# alertmanager.yml
+receivers:
+  - name: alarm-agent
+    webhook_configs:
+      - url: http://<에이전트 서버>:8787/alertmanager
+```
+
+```bash
+node server.js                                      # 알람 수신 서버 + 데모 화면 (http://localhost:8787)
+node scripts/send_alert.js S1_deploy_rollback       # Alertmanager 대신 저장된 사례 알람을 웹훅으로 보내 보기
+node scripts/send_alert.js S8_unrelated_deploy --ai-off   # AI가 실패해도 규칙 판정으로 알림이 가는지
+node scripts/send_alert.js S1_deploy_rollback --print     # 보내는 웹훅 JSON 보기
+```
+
+알람이 들어오면 ① 규칙 판정(즉시 호출/대시보드)이 1초 안에 나와 **Slack 1차 알림**이 가고, ② AI가 원인·담당자·조치를 조사해 **Slack 2차 알림(승인 요청)** 을 보냅니다. AI가 180초 안에 답하지 않거나 오류·무료 한도 초과면 **"AI 조사 실패, 규칙 판정만 적용"** 으로 알립니다. 알람 수신·판정·Slack 전송·AI 결과는 `data/audit.jsonl`에 감사 기록으로 남습니다.
+
+- Slack 연결: Slack 앱의 Incoming Webhook 주소를 `.env`의 `SLACK_WEBHOOK_URL`에 넣습니다. 비워 두면 화면 출력만 합니다.
+- Slack 버튼은 승인 화면(`DEMO_URL`) 링크입니다. Slack 안에서 바로 승인하려면 인터넷에 열린 서버(Slack Interactivity)가 필요해 데모에서는 화면에서 승인합니다.
+- AI가 조회하는 지표·로그·트레이스는 지금은 저장된 사례(웹훅의 `dataset` 라벨)에서 가져옵니다. 실제 도입 시에는 이 부분을 Prometheus·Jaeger·배포 시스템 API 조회로 바꿉니다.
+- AI 조사 시간 측정: `node scripts/measure.js` (결과 `data/timing.json`, 화면 비교 결과 탭의 'AI가 멈추면?')
+</details>
+
 <details>
 <summary><b>실제 환경 실험 다시 돌리기 (Linux + Docker 필요)</b></summary>
 
@@ -156,9 +184,12 @@ alarm-agent/
 ├── re2.js              RE2 사례 → 모니터링 알람 생성
 ├── evaluate.js         단순 임계값 vs 에이전트 비교 지표
 ├── recorded.js         AI 조사 기록 (화면에서 재생)
+├── server.js           알람 수신 서버 (Alertmanager 웹훅 → 판정 → Slack, 감사 기록)
 ├── test.js             API 키 없이 도는 테스트
 ├── lib/
-│   ├── agent.js        AI 조사 루프 (최대 12턴, 마지막에 판정 제출)
+│   ├── agent.js        AI 조사 루프 (최대 12턴) + AI 실패 시 규칙 판정만 적용(triage)
+│   ├── alertmanager.js Alertmanager 웹훅 JSON ↔ 내부 알람 변환
+│   ├── slack.js        Slack 메시지(Block Kit) 만들기. 서버와 화면이 같이 씀
 │   ├── gemini.js       Gemini API 연결 (한도 초과 시 모델 자동 전환)
 │   └── llm.js, env.js  모델 선택, .env 읽기
 ├── data/
