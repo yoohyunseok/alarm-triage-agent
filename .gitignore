@@ -2,3 +2,4 @@
 node_modules/
 live/env/state.json
 data/audit.jsonl
+data/state/

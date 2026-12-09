@@ -122,7 +122,15 @@
 - `server.js`: `POST /alertmanager` 수신 → 규칙 판정 → Slack 1차 → AI → Slack 2차. `data/audit.jsonl` 감사 기록. 데모 화면도 같이 제공.
 - `lib/slack.js`: Block Kit 메시지. 화면의 Slack 카드도 같은 함수. 버튼은 승인 화면 링크(Interactivity는 공개 서버가 필요해 미구현).
 - 화면: 상단 'AI 장애 가정' 토글, 상세의 Slack 메시지 카드·감사 기록, 비교 결과의 'AI가 멈추면?' 카드.
-- `.env` 추가 항목: `SLACK_WEBHOOK_URL`, `DEMO_URL`, `AI_TIMEOUT_S`.
+- `.env` 추가 항목: `SLACK_WEBHOOK_URL`, `AI_TIMEOUT_S`. (`DEMO_URL`은 12/9에 `PUBLIC_BASE_URL`로 바뀜)
+
+### 12/9 추가: 온콜용 장애 웹사이트 (브랜치 web-incident-pages)
+- 화면(`web/`): 장애 목록(`/`), 장애 상세(`/incidents/:id`), 검증 결과(`/verify`, evaluate.js 계산값). 서버에서 HTML을 그림(`web/pages.js`), 데이터는 `web/model.js`.
+- 결정 저장(`lib/store.js`): 장애별 결정을 JSON 파일 한 곳에 저장, '대기'일 때만 받아들임 → Slack·웹 중 먼저 누른 쪽만 적용, 조치 1번만 실행.
+- 흐름(`lib/incident-flow.js`): 알람 → 장애 기록 → Slack 1차 → 같은 메시지에 AI 결과 → 결정 → `live/ops.js` 조치 → `live/recovery.js` 회복 판정(run.js와 같은 기준) → 미회복 시 다음 조치 승인 요청.
+- 로그인(`lib/auth.js`): `ONCALL_PASSWORD`, 서명된 httpOnly 쿠키, 실패 10분 5회 제한. Slack 버튼(`POST /slack/actions`)은 `SLACK_SIGNING_SECRET` 서명 확인.
+- `.env` 추가 항목: `PUBLIC_BASE_URL`, `ONCALL_PASSWORD`, `SESSION_SECRET`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL`, `SLACK_SIGNING_SECRET`.
+- 테스트: `npm test` = `test.js` + `test_web.js`(가짜 Slack·실행기).
 
 ## 4. 코드 구조
 

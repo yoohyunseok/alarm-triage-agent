@@ -10,6 +10,7 @@ const { investigate } = require('../lib/agent.js');
 const { makeClient } = require('../lib/llm.js');
 const { Collector, toCase, BUCKET_S, sleep } = require('./collector.js');
 const ops = require('./ops.js');
+const { RECOVER, limitOf, surgeLimitOf, judgeWindows, nextAction } = require('./recovery.js');
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
@@ -17,10 +18,8 @@ const SCN = args[0] || 'deploy';
 const CHOOSE = opt('choose', 'ai');
 const BASE_MIN = +opt('baseline', 3);          // 평소 구간 (분)
 const WARM_MIN = +opt('warmup', 2);            // 예열 구간 (분)
-// 회복 기준: 평소의 120% 이하 3분 연속, 6분 안에 못 하면 다음 조치.
+// 회복 기준(live/recovery.js): 평소의 120% 이하 3분 연속, 6분 안에 못 하면 다음 조치.
 // 평소 값이 20ms 안팎으로 아주 작으면 120%가 측정 흔들림(±3~5ms)보다 좁아서, 최소 여유 10ms를 둔다.
-const RECOVER = { ratio: 1.2, minMarginMs: 10, minutes: 3, giveUpMin: 6 };
-const limitOf = (base) => Math.round(Math.max(base * RECOVER.ratio, base + RECOVER.minMarginMs));
 
 const SCENARIOS = {
   deploy: {
@@ -84,7 +83,7 @@ const ev = (type, text, detail) => { const e = { t: Date.now(), type, text, ...(
       // 처음 2분은 예열(컨테이너가 막 떠서 느림)이라 버리고, 그다음 3분을 평소로 잰다
       if (phase === 'baseline' && col.buckets.length >= (WARM_MIN + BASE_MIN) * 60 / BUCKET_S) {
         const w = lat.filter((x) => x.t >= b.to - BASE_MIN * 60e3 && x.t < b.to);
-        baseline = { p90_ms: q(w.map((x) => x.ms), 0.9), rpm: Math.round(w.length / BASE_MIN), from: col.t0, to: b.to }; baseline.limit_ms = limitOf(baseline.p90_ms); baseline.surge_limit_ms = Math.round(Math.max(baseline.p90_ms * 1.5, baseline.p90_ms + 50)); // 알람 해제 기준
+        baseline = { p90_ms: q(w.map((x) => x.ms), 0.9), rpm: Math.round(w.length / BASE_MIN), from: col.t0, to: b.to }; baseline.limit_ms = limitOf(baseline.p90_ms); baseline.surge_limit_ms = surgeLimitOf(baseline.p90_ms); // 알람 해제 기준
         ev('baseline', `평소 사용자 응답 시간 p90 = ${baseline.p90_ms}ms (장애 전 ${BASE_MIN}분)`);
         await sleep(Math.max(0, b.to + 60e3 * 0 - Date.now()));
         const r = await scn.inject(col);
@@ -120,22 +119,15 @@ const ev = (type, text, detail) => { const e = { t: Date.now(), type, text, ...(
         // 알람 해제 기준(평소 1.5배와 +50ms 중 큰 값 미만 3분 연속)으로 대신한다. 5xx는 1% 미만이어야 한다.
         // 급증 = 이 1분 창으로 끝나는 최근 3분 동안 매분 요청 수가 평소의 2배 이상
         const surgeAt = (w) => [0, 1, 2].every((d) => lat.filter((x) => x.t >= w.to - (d + 1) * 60e3 && x.t < w.to - d * 60e3).length >= 2 * baseline.rpm);
-        const wins = minuteWindows(action.at + 0, b.to).map((w) => {
-          const surge = surgeAt(w);
-          const limit = surge ? baseline.surge_limit_ms : limitOf(baseline.p90_ms);
-          return { ...w, surge, limit, ok: w.p90_ms != null && (surge ? w.p90_ms < limit : w.p90_ms <= limit) && (w.err_pct || 0) < 1 };
-        });
+        const { wins, passed } = judgeWindows(minuteWindows(action.at + 0, b.to).map((w) => ({ ...w, surge: surgeAt(w) })), baseline.p90_ms);
         rec.minutes = [...rec.minutes.filter((m) => m.from < action.at), ...wins.map((w) => ({ ...w, action: action.type }))];
-        let run = 0; let passed = null;
-        wins.forEach((w, k) => { run = w.ok ? run + 1 : 0; if (run === RECOVER.minutes && passed == null) passed = k; });
         if (passed != null) {
           const at = wins[passed].from + 60e3;
           ev('recovered', wins[passed].surge ? `회복 확인(트래픽 급증 중): 요청 수가 평소의 ${Math.round(wins[passed].n / baseline.rpm * 10) / 10}배인 상태에서 사용자 p90이 알람 해제 기준(평소 ${baseline.p90_ms}ms의 1.5배와 +50ms 중 큰 값 = ${baseline.surge_limit_ms}ms) 아래로 3분 연속 (${wins.slice(passed - 2, passed + 1).map((w) => w.p90_ms + 'ms').join(', ')}), 5xx 1% 미만` : `회복 확인: 사용자 p90이 평소(${baseline.p90_ms}ms)의 120%와 +10ms 중 큰 값(${limitOf(baseline.p90_ms)}ms) 이하로 3분 연속 (${wins.slice(passed - 2, passed + 1).map((w) => w.p90_ms + 'ms').join(', ')})`, { after_action_min: Math.round((at - action.at) / 6e3) / 10 });
           phase = 'tail'; deadline = Date.now() + 60e3;
         } else if (Date.now() - action.at > RECOVER.giveUpMin * 60e3) {
           ev('not_recovered', `${RECOVER.giveUpMin}분이 지나도 회복 기준 미달 (최근 1분 p90 ${wins.length ? wins[wins.length - 1].p90_ms : '-'}ms, 기준 ${limitOf(baseline.p90_ms)}ms)`);
-          const tried = new Set(actionsDone.map((a) => a.type));
-          const next = [judged.action.type, judged.fallback, 'rollback', 'restart'].find((x) => x && x !== 'none' && !tried.has(x));
+          const next = nextAction(judged, actionsDone.map((a) => a.type));
           if (!next) { ev('give_up', '더 시도할 조치가 없어 사람에게 넘김'); phase = 'tail'; deadline = Date.now(); }
           else {
             ev('proposal2', `다음 조치 제안: ${Core.ACTION_KO[next]} (${next === judged.action.type ? 'AI가 처음 제안한 조치' : 'AI의 대체 조치'})`);

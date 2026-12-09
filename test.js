@@ -136,9 +136,10 @@ function fake(root, verdict) {
   const Slack = require('./lib/slack.js');
   const m1 = Slack.ruleMessage(s1, Core.ruleJudge(s1));
   assert.ok(m1.text.includes('즉시 호출') && m1.blocks.length >= 2);
-  const m2 = Slack.aiMessage(s1, { ...r1, verdict: '즉시 호출' }, { demoUrl: 'https://demo.example/' });
+  const m2 = Slack.aiMessage(s1, { ...r1, verdict: '즉시 호출' }, { detailUrl: 'https://demo.example/incidents/x1', incId: 'x1' });
   const btns = m2.blocks.find((b) => b.type === 'actions').elements;
-  assert.deepEqual(btns.map((b) => b.action_id), ['approve', 'alt', 'reject']); assert.ok(btns[0].url.endsWith('#ep-' + s1.id));
+  assert.deepEqual(btns.map((b) => b.action_id), ['approve', 'alt', 'reject', 'open_detail']); assert.equal(btns[3].url, 'https://demo.example/incidents/x1');
+  assert.equal(btns[0].value, 'x1|0|restart', '승인 버튼 값 = 장애 id|단계|조치');
   assert.ok(Slack.aiMessage(s1, f1).text.includes('AI 조사 실패, 규칙 판정만 적용'));
   console.log('모든 테스트 통과');
 })().catch((e) => { console.error(e); process.exit(1); });

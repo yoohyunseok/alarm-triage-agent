@@ -155,8 +155,9 @@ node scripts/send_alert.js S1_deploy_rollback --print     # 보내는 웹훅 JSO
 
 알람이 들어오면 ① 규칙 판정(즉시 호출/대시보드)이 1초 안에 나와 **Slack 1차 알림**이 가고, ② AI가 원인·담당자·조치를 조사해 **Slack 2차 알림(승인 요청)** 을 보냅니다. AI가 180초 안에 답하지 않거나 오류·무료 한도 초과면 **"AI 조사 실패, 규칙 판정만 적용"** 으로 알립니다. 알람 수신·판정·Slack 전송·AI 결과는 `data/audit.jsonl`에 감사 기록으로 남습니다.
 
-- Slack 연결: Slack 앱의 Incoming Webhook 주소를 `.env`의 `SLACK_WEBHOOK_URL`에 넣습니다. 비워 두면 화면 출력만 합니다.
-- Slack 버튼은 승인 화면(`DEMO_URL`) 링크입니다. Slack 안에서 바로 승인하려면 인터넷에 열린 서버(Slack Interactivity)가 필요해 데모에서는 화면에서 승인합니다.
+- Slack 연결: 봇 토큰(`SLACK_BOT_TOKEN` + `SLACK_CHANNEL`)이면 AI 결과를 같은 메시지에 덧붙이고 승인 결과·실행·회복을 스레드 답글로 남깁니다. 웹훅(`SLACK_WEBHOOK_URL`)만 있으면 보내기만 합니다. 둘 다 비우면 화면 출력만 합니다.
+- Slack 버튼(승인·다른 조치·거절)은 Slack 앱 Interactivity 주소를 `<PUBLIC_BASE_URL>/slack/actions`로, 서명 키를 `SLACK_SIGNING_SECRET`에 넣으면 Slack 안에서 바로 동작합니다. '자세히 보기'는 웹 상세 페이지(`/incidents/:id`) 링크입니다.
+- 웹사이트: `/` 장애 목록, `/incidents/:id` 장애 상세, `/verify` 검증 결과, `/index.html` 이전 데모 화면. 로그인하지 않으면 데모 모드(기록 재생, 이 브라우저에서만), `ONCALL_PASSWORD`로 로그인한 온콜만 실제 조치를 실행합니다. Slack과 웹 중 먼저 누른 결정만 적용됩니다(`data/state/incidents.json`).
 - AI가 조회하는 지표·로그·트레이스는 지금은 저장된 사례(웹훅의 `dataset` 라벨)에서 가져옵니다. 실제 도입 시에는 이 부분을 Prometheus·Jaeger·배포 시스템 API 조회로 바꿉니다.
 - AI 조사 시간 측정: `node scripts/measure.js` (결과 `data/timing.json`, 화면 비교 결과 탭의 'AI가 멈추면?')
 </details>

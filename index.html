@@ -231,7 +231,7 @@ footer{color:var(--mute);font-size:14px}footer a{color:inherit}
       if (b.type === 'context') return `<div class="ctx">${b.elements.map((e) => md(e.text)).join(' ')}</div>`;
       if (b.type === 'actions') return `<div class="btns">${b.elements.map((e) => {
         const attr = e.action_id === 'approve' && !(ui.acts[ep.id] || {}).runs && !(ui.acts[ep.id] || {}).rejected && !(ui.acts[ep.id] || {}).rejection ? `data-run="${esc(r.action.type)}"` : 'data-goto="actbox"';
-        return `<button class="${e.style === 'primary' ? 'pri' : e.style === 'danger' ? 'dan' : ''}" ${attr}>${esc(e.text.text)}</button>`;
+        return `<button class="${e.style === 'primary' ? 'pri' : e.style === 'danger' ? 'dan' : ''}" ${attr}>${esc((e.text || e.placeholder).text)}</button>`;
       }).join('')}</div>`;
       return '';
     }).join('');

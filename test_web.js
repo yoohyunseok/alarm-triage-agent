@@ -1,0 +1,183 @@
+// node test_web.js — 웹사이트·승인 흐름 테스트 (Slack·조치 실행·회복 확인은 가짜. 실제로 보내거나 실행하지 않음)
+// - 먼저 누른 쪽만 적용: Slack과 웹이 동시에 눌러도 조치는 1번만 실행
+// - 로그인 안 하면 실제 조치 안 됨, 비밀번호 틀리면 거부, 실패가 많으면 잠시 막음
+// - 목록·상세·검증 화면 200
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const Core = require('./core.js');
+const Recorded = require('./recorded.js');
+const { createApp, loadDataset } = require('./server.js');
+const { makeStore } = require('./lib/store.js');
+const { judgeWindows, watch } = require('./live/recovery.js');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alarm-web-'));
+const SECRET = 'test-signing-secret';
+const PASSWORD = 'test-pass-' + crypto.randomBytes(4).toString('hex');
+
+// 가짜 Slack: 보낸 것을 기록만 한다
+function fakeSlack() {
+  const calls = [];
+  let n = 0;
+  return {
+    calls,
+    post: async (msg) => { calls.push({ kind: 'post', msg }); return { ts: String(++n), channel: 'C1' }; },
+    update: async (ref, msg) => { calls.push({ kind: 'update', ref, msg }); return {}; },
+    reply: async (ref, msg) => { calls.push({ kind: 'reply', ref, msg }); return { ts: String(++n) }; },
+    notify: async (url, text) => { calls.push({ kind: 'notify', url, text }); return {}; },
+  };
+}
+const textOf = (msg) => JSON.stringify(msg);
+
+// 실험 사례 S1(배포 뒤 주문 지연) + 녹화된 AI 결과로 서버 장애 하나 만들기
+async function seed(app) {
+  const ds = loadDataset('S1_deploy_rollback');
+  const ep = { ...Core.buildEpisode(ds.caseData, ds.scenario), hasData: true };
+  const rule = Core.ruleJudge(ep);
+  const inc = await app.flow.onRule(ep, rule, { dataset: 'S1_deploy_rollback' });
+  const ai = { ...rule, ...Recorded.S1_deploy_rollback, mode: 'llm', verdict: '즉시 호출', owner: Core.RUNBOOK.checkoutservice.owner, elapsedMs: 1000 };
+  await app.flow.onAi(inc.id, ai);
+  return inc.id;
+}
+
+function signed(body, secret = SECRET) {
+  const ts = Math.floor(Date.now() / 1000);
+  return { 'Content-Type': 'application/x-www-form-urlencoded', 'x-slack-request-timestamp': String(ts), 'x-slack-signature': 'v0=' + crypto.createHmac('sha256', secret).update(`v0:${ts}:${body}`).digest('hex') };
+}
+const slackBody = (id, step, action_id = 'approve', type = 'rollback', user = 'lee') => 'payload=' + encodeURIComponent(JSON.stringify({ type: 'block_actions', user: { name: user }, response_url: 'https://hooks.slack.test/resp', actions: [{ action_id, value: `${id}|${step}|${type}` }] }));
+
+async function main() {
+  // 1) 저장소: 대기일 때만 결정을 받는다
+  const st = makeStore(path.join(tmp, 'store.json'));
+  st.create({ id: 'a', createdAt: 1 });
+  assert.equal(st.decide('a', 0, { status: '승인', by: 'x', via: '웹', at: 1 }).ok, true);
+  const second = st.decide('a', 0, { status: '거절', by: 'y', via: 'Slack', at: 2 });
+  assert.equal(second.ok, false); assert.equal(second.decision.by, 'x', '먼저 받은 결정 유지');
+  assert.equal(st.decide('a', 1, { status: '승인' }).ok, false, '지난 단계 번호도 거절');
+
+  // 2) 회복 판정 (live/run.js와 같은 기준)
+  const base = 22;
+  const w = (p) => ({ p90_ms: p, err_pct: 0 });
+  assert.equal(judgeWindows([w(500), w(20), w(25), w(30)], base).passed, 3, '3분 연속 기준(32ms) 이하');
+  assert.equal(judgeWindows([w(20), w(40), w(20), w(20)], base).passed, null);
+  assert.equal(judgeWindows([{ p90_ms: 60, err_pct: 0, surge: true }, { p90_ms: 61, err_pct: 0, surge: true }, { p90_ms: 30, err_pct: 0, surge: true }], base).passed, 2, '급증 중엔 해제 기준(72ms)');
+  const fast = await watch({ baseP90: 20, sample: async () => ({ ms: 18, err: false }), minuteMs: 30, everyMs: 5 });
+  assert.equal(fast.recovered, true);
+  const slow = await watch({ baseP90: 20, sample: async () => ({ ms: 900, err: false }), minuteMs: 20, everyMs: 5 });
+  assert.equal(slow.recovered, false);
+
+  // 3) 서버 띄우기 (가짜 Slack, 가짜 실행기, 가짜 회복 확인)
+  const slack = fakeSlack();
+  const executed = [];
+  let recover = true;
+  const app = createApp({
+    stateFile: path.join(tmp, 'incidents.json'), auditFile: path.join(tmp, 'audit.jsonl'), baseUrl: 'https://oncall.example',
+    slack, slackSecret: SECRET, quiet: true,
+    execute: async (type, svc) => { executed.push([type, svc]); await new Promise((r) => setTimeout(r, 20)); return { command: `fake ${type} ${svc}`, from: 'v2.14.0', to: 'v1', ms: 20 }; },
+    watchRecovery: async ({ baseP90 }) => (recover ? { recovered: true, passedAt: Date.now(), limit: 32, wins: [{ to: Date.now(), p90_ms: baseP90, ok: true }] } : { recovered: false, limit: 32, wins: [{ to: Date.now(), p90_ms: 999, ok: false }] }),
+    auth: require('./lib/auth.js').makeAuth({ password: PASSWORD, secret: 'x'.repeat(32) }),
+  });
+  await new Promise((r) => app.server.listen(0, r));
+  const B = `http://127.0.0.1:${app.server.address().port}`;
+  const get = (p, h = {}) => fetch(B + p, { headers: h, redirect: 'manual' });
+  const post = (p, body, h = {}) => fetch(B + p, { method: 'POST', body, headers: h, redirect: 'manual' });
+
+  try {
+    const id = await seed(app);
+    // Slack: 1차 알림 → 같은 메시지에 AI 결과 덧붙임, 둘 다 '자세히 보기' 링크
+    const [p1, u1] = slack.calls;
+    assert.equal(p1.kind, 'post'); assert.equal(u1.kind, 'update'); assert.equal(u1.ref.ts, '1', '같은 메시지 고치기');
+    for (const c of [p1, u1]) assert.ok(textOf(c.msg).includes(`https://oncall.example/incidents/${id}`), '자세히 보기 링크');
+    assert.ok(textOf(u1.msg).includes('AI 원인 분석 추가') && textOf(u1.msg).includes('"approve"'));
+
+    // 화면 200
+    for (const p of ['/', '/?f=rcaeval', '/?f=scenario', '/verify', `/incidents/${id}`, '/incidents/live_deploy_ai_202612080541', '/incidents/S1_deploy_rollback', '/incidents/re2ob_checkoutservice_delay_1', '/login', '/web/site.css', '/web/site.js', '/index.html']) {
+      const r = await get(p);
+      assert.equal(r.status, 200, p);
+      const html = await r.text();
+      if (p === '/') { assert.ok(html.includes('장애 목록') && html.includes('지금 처리 중') && html.includes(id), '목록에 서버 장애'); }
+      if (p === '/verify') { assert.ok(html.includes('715 → 24건') && html.includes('69 → 97%'), '검증 숫자 = evaluate.js 계산값'); }
+      if (p.startsWith('/incidents/live_')) { assert.ok(html.includes('데모 모드') && html.includes('22ms → 2,020ms')); }
+    }
+    assert.equal((await get('/incidents/nope')).status, 404);
+    assert.equal((await get('/data/state/incidents.json')).status, 404, '상태 파일은 정적 제공 안 함');
+    assert.equal((await get('/.env')).status, 404);
+
+    // 로그인 안 하면 실제 조치 안 됨
+    const noLogin = await post(`/api/incidents/${id}/decision`, JSON.stringify({ choice: 'approve', step: 0 }), { 'Content-Type': 'application/json' });
+    assert.equal(noLogin.status, 401); assert.equal(executed.length, 0);
+    assert.ok((await (await get(`/incidents/${id}`)).text()).includes('데모 모드'), '로그인 전 상세는 데모 모드');
+
+    // 비밀번호 틀리면 거부
+    const form = (name, pw) => new URLSearchParams({ name, password: pw, next: `/incidents/${id}` }).toString();
+    const bad = await post('/login', form('김온콜', 'wrong'), { 'Content-Type': 'application/x-www-form-urlencoded' });
+    assert.equal(bad.status, 401); assert.ok(!bad.headers.get('set-cookie'));
+    const forged = await post(`/api/incidents/${id}/decision`, '{}', { 'Content-Type': 'application/json', Cookie: 'oncall=eyJuYW1lIjoieCIsImV4cCI6OTk5OTk5OTk5OTk5OX0.fake' });
+    assert.equal(forged.status, 401, '위조 쿠키 거부');
+
+    const ok = await post('/login', form('김온콜', PASSWORD), { 'Content-Type': 'application/x-www-form-urlencoded' });
+    assert.equal(ok.status, 303); const cookie = ok.headers.get('set-cookie').split(';')[0];
+    assert.ok(/HttpOnly/i.test(ok.headers.get('set-cookie')));
+    assert.ok((await (await get(`/incidents/${id}`, { Cookie: cookie })).text()).includes('실제 조치 실행'), '로그인하면 실제 모드');
+
+    // Slack 서명이 틀리면 거부
+    assert.equal((await post('/slack/actions', slackBody(id, 0), signed(slackBody(id, 0), 'wrong-secret'))).status, 401);
+
+    // 먼저 누른 쪽만 적용: 웹과 Slack이 동시에 승인
+    const sb = slackBody(id, 0);
+    const [webRes, slackRes] = await Promise.all([
+      post(`/api/incidents/${id}/decision`, JSON.stringify({ choice: 'approve', action: 'rollback', step: 0 }), { 'Content-Type': 'application/json', Cookie: cookie }),
+      post('/slack/actions', sb, signed(sb)),
+    ]);
+    assert.equal(slackRes.status, 200);
+    await new Promise((r) => setTimeout(r, 100));
+    await app.flow.idle(id);
+    assert.equal(executed.length, 1, '조치는 1번만 실행'); assert.deepEqual(executed[0], ['rollback', 'checkoutservice']);
+    const inc = app.store.get(id);
+    assert.equal(inc.decisions.length, 1);
+    const winner = inc.decision.via;
+    if (winner === '웹') {
+      assert.equal(webRes.status, 200);
+      assert.ok(slack.calls.some((c) => c.kind === 'notify' && /이미 처리됨 \(김온콜, 웹, \d\d:\d\d\)/.test(c.text)), 'Slack 쪽에 이미 처리됨 안내');
+    } else {
+      assert.equal(webRes.status, 409); assert.ok((await webRes.json()).error.startsWith('이미 처리됨 (lee, Slack'));
+    }
+    // 웹 결정이면 Slack 메시지를 '승인됨 · 누가 · 웹'으로 고침
+    const upd = slack.calls.filter((c) => c.kind === 'update').pop();
+    assert.ok(textOf(upd.msg).includes(`승인됨 · ${inc.decision.by} · ${winner}`)); assert.ok(!textOf(upd.msg).includes('"approve"'), '승인 버튼 사라짐');
+    // 스레드 답글: 승인, 실행, 회복 확인(상세 링크)
+    const replies = slack.calls.filter((c) => c.kind === 'reply').map((c) => textOf(c.msg));
+    assert.ok(replies.some((t) => t.includes('롤백 실행 완료 (v2.14.0 → v1). 3분간 회복 여부 확인 중')));
+    assert.ok(replies.some((t) => t.includes('회복 확인') && t.includes(`/incidents/${id}`)));
+    assert.equal(inc.phase, 'recovered');
+    // 늦게 누른 것 다시 → 409, 실행 없음
+    const late = await post(`/api/incidents/${id}/decision`, JSON.stringify({ choice: 'reject', step: 0 }), { 'Content-Type': 'application/json', Cookie: cookie });
+    assert.equal(late.status, 409); assert.equal(executed.length, 1);
+    const page = await (await get(`/incidents/${id}`)).text();
+    assert.ok(page.includes(`${inc.decision.by} 롤백 승인 (${winner})`), '상세 페이지에 결정 반영');
+
+    // 미회복 → 다음 조치 승인 요청 (2번째 단계), 허용 안 된 조치는 거절
+    recover = false;
+    const id2 = await seed(app);
+    const r2 = await post(`/api/incidents/${id2}/decision`, JSON.stringify({ choice: 'alt', action: 'scaleout', step: 0 }), { 'Content-Type': 'application/json', Cookie: cookie });
+    assert.equal(r2.status, 200); await app.flow.idle(id2);
+    let inc2 = app.store.get(id2);
+    assert.equal(inc2.step, 1); assert.equal(inc2.phase, 'pending'); assert.equal(inc2.proposal.type, 'rollback', 'AI 제안(롤백)을 다음 조치로');
+    assert.ok(slack.calls.some((c) => c.kind === 'reply' && textOf(c.msg).includes(`${id2}|1|rollback`)), '스레드에 다음 조치 승인 버튼');
+    const evil = await post(`/api/incidents/${id2}/decision`, JSON.stringify({ choice: 'alt', action: 'delete_db', step: 1 }), { 'Content-Type': 'application/json', Cookie: cookie });
+    assert.equal(evil.status, 400); assert.equal(executed.length, 2);
+    const old = await post(`/api/incidents/${id2}/decision`, JSON.stringify({ choice: 'approve', step: 0 }), { 'Content-Type': 'application/json', Cookie: cookie });
+    assert.equal(old.status, 409, '지난 단계 버튼은 무효');
+
+    // 로그인 실패가 많으면 막음 (같은 IP 10분에 5번)
+    for (let i = 0; i < 5; i++) await post('/login', form('x', 'nope'), { 'Content-Type': 'application/x-www-form-urlencoded' });
+    assert.equal((await post('/login', form('x', PASSWORD), { 'Content-Type': 'application/x-www-form-urlencoded' })).status, 429, '맞는 비밀번호도 잠시 막힘');
+    console.log('웹 테스트 통과');
+  } finally {
+    app.server.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+main().catch((e) => { console.error(e); process.exit(1); });

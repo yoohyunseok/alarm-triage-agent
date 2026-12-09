@@ -4,7 +4,7 @@
   "private": true,
   "description": "장애 알람 1차 판별 AI 에이전트 (공모전 데모)",
   "scripts": {
-    "test": "node test.js",
+    "test": "node test.js && node test_web.js",
     "record": "node scripts/record.js"
   },
   "dependencies": {
