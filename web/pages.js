@@ -48,11 +48,11 @@ ${rows.map((r) => `<tr><td class="mute t" data-l="시작">${esc(when(r.startedAt
   return layout({ title: '장애 목록', tab: 'list', body, user, authEnabled, next: '/' });
 }
 
-// ── 회복 그래프: 선 1개, 평소 기준 점선, 점 3개 ──
+// ── 회복 그래프: 선 1개, 점선 기준선(회복 기준, 없으면 평소), 점 3개 ──
 function chartSvg(c) {
   const W = 1000, H = 300, L = 10, R = 990, T = 40, B = 230;
   const t0 = Math.min(...c.points.map((p) => p[0]), ...c.marks.map((m) => m.t)), t1 = Math.max(...c.points.map((p) => p[0]), ...c.marks.map((m) => m.t));
-  const vmax = Math.max(c.baseMs * 1.5, ...c.points.map((p) => p[1]));
+  const vmax = Math.max(c.baseMs * 1.5, c.limitMs || 0, ...c.points.map((p) => p[1]));
   const x = (t) => L + ((t - t0) / Math.max(1, t1 - t0)) * (R - L);
   const y = (v) => B - (v / vmax) * (B - T);
   const at = (t) => { // 선 위의 값 (점 사이는 직선으로 이음)
@@ -65,10 +65,13 @@ function chartSvg(c) {
   // 점 아래에는 번호만, 설명은 그래프 밑 범례(HTML)로: 폰에서도 읽히게
   const label = (m) => `<text x="${Math.min(R - 16, Math.max(L + 16, x(m.t))).toFixed(1)}" y="${B + 50}" font-size="30" font-weight="700" text-anchor="middle" fill="${tone[m.tone]}">${esc(m.n)}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.label)}: 평소 ${fmt(c.baseMs)}, 최고 ${fmt(peak[1])}">
-<line x1="${L}" y1="${y(c.baseMs)}" x2="${R}" y2="${y(c.baseMs)}" stroke="#8a94a6" stroke-dasharray="6 6"/>
-<text x="${L + 4}" y="${y(c.baseMs) - 8}" font-size="20" fill="#5b6472">평소 ${fmt(c.baseMs)}</text>
+${c.limitMs != null ? `<line x1="${L}" y1="${y(c.baseMs)}" x2="${R}" y2="${y(c.baseMs)}" stroke="#c9cfd8" stroke-width="2"/>
+<text x="${L + 4}" y="${y(c.baseMs) + 22}" font-size="18" fill="#9aa2ae">평소 ${fmt(c.baseMs)}</text>
+<line x1="${L}" y1="${y(c.limitMs)}" x2="${R}" y2="${y(c.limitMs)}" stroke="#0f8a5f" stroke-dasharray="6 6"/>
+<text x="${L + 4}" y="${y(c.limitMs) - 8}" font-size="20" fill="#0f8a5f">회복 기준 ${fmt(c.limitMs)}</text>` : `<line x1="${L}" y1="${y(c.baseMs)}" x2="${R}" y2="${y(c.baseMs)}" stroke="#8a94a6" stroke-dasharray="6 6"/>
+<text x="${L + 4}" y="${y(c.baseMs) - 8}" font-size="20" fill="#5b6472">평소 ${fmt(c.baseMs)}</text>`}
 ${c.points.slice(1).map((p, i) => { const a = c.points[i]; return `<line x1="${x(a[0]).toFixed(1)}" y1="${y(a[1]).toFixed(1)}" x2="${x(p[0]).toFixed(1)}" y2="${y(p[1]).toFixed(1)}" stroke="#1f5ef5" stroke-width="4" stroke-linecap="round"${p[2] ? ' stroke-dasharray="4 10" opacity="0.6"' : ''}/>`; }).join('')}
-${c.points.some((p) => p[2]) ? `<text x="${R - 4}" y="${T - 14}" font-size="18" text-anchor="end" fill="#5b6472">점선: 측정값 없음 (조치 전까지 장애 계속)</text>` : ''}
+${c.points.some((p) => p[2]) ? `<text x="${R - 4}" y="${T - 14}" font-size="18" text-anchor="end" fill="#5b6472">흐린 점선: 측정값 없음 (조치 전까지 장애 계속)</text>` : ''}
 <text x="${Math.min(R - 120, x(peak[0]) + 8)}" y="${Math.max(22, y(peak[1]) - 10)}" font-size="20" fill="#1a1d23">${fmt(peak[1])}</text>
 ${c.marks.map((m) => `<circle cx="${x(m.t).toFixed(1)}" cy="${y(at(m.t)).toFixed(1)}" r="9" fill="${tone[m.tone]}" stroke="#fff" stroke-width="3"/>`).join('')}
 ${c.marks.map(label).join('')}

@@ -69,8 +69,15 @@ async function main() {
   assert.equal(fast.recovered, true);
   const slow = await watch({ baseP90: 20, sample: async () => ({ ms: 900, err: false }), minuteMs: 20, everyMs: 5 });
   assert.equal(slow.recovered, false);
+  // 감시기가 5ms마다 보낸 것처럼 지금까지의 값을 돌려줌
+  const liveOf = (v) => { const t0 = Date.now(); return () => Array.from({ length: Math.floor((Date.now() - t0) / 5) + 1 }, (_, k) => ({ at: t0 + k * 5, p90_ms: v, err_pct: 0 })); };
+  // 감시기 값이 있으면 그걸로 판정 (직접 잰 값이 기준을 넘어도): 평소와 같은 방법으로 잰 값끼리 비교
+  const viaWatcher = await watch({ baseP90: 20, sample: async () => ({ ms: 900, err: false }), live: liveOf(21), minuteMs: 30, everyMs: 5 });
+  assert.equal(viaWatcher.recovered, true); assert.ok(viaWatcher.wins.every((w) => w.src === 'watcher'));
+  const watcherSlow = await watch({ baseP90: 20, sample: async () => ({ ms: 18, err: false }), live: liveOf(900), minuteMs: 20, everyMs: 5 });
+  assert.equal(watcherSlow.recovered, false, '감시기 값이 느리면 직접 잰 값이 빨라도 미회복');
 
-  // 2-1) 실시간 장애 회복 그래프: 장애 중 값(알람)이 들어가고, 측정 없는 구간은 점선, ①은 첫 알람 시각
+  // 2-1) 실시간 장애 회복 그래프: 장애 중 값(알람)이 들어가고, 감시기 측정값이 없는 구간만 점선, ①은 첫 알람 시각, 회복 기준선
   {
     const Model = require('./web/model.js'), Pages = require('./web/pages.js');
     const t = (m) => Date.parse('2026-12-11T15:59:00Z') + m * 60e3;
@@ -85,6 +92,14 @@ async function main() {
     assert.deepEqual(c.points.map((p) => !!p[2]), [false, false, true, false, false, false], '마지막 알람~조치 구간만 점선');
     assert.equal(c.marks[0].t, t(0.5), '①은 첫 사용자 영향 알람 시각');
     assert.match(Pages.chartSvg(c), /stroke-dasharray="4 10"/);
+    assert.equal(c.limitMs, 49, '회복 기준 = max(39×1.2, 39+10)');
+    assert.match(Pages.chartSvg(c), /회복 기준 49ms/); assert.match(Pages.chartSvg(c), /평소 39ms/);
+    // 감시기가 조치 직전까지 30초마다 넘긴 값이 있으면 점선 없이 실제 값으로 이어짐 (조치 뒤 값은 회복 확인 측정값만 씀)
+    const inc2 = { ...inc, liveSamples: [5, 6, 7, 8, 9, 10, 10.5, 11.5].map((m) => ({ at: t(m), p90_ms: 2020 + m, err_pct: 0 })) };
+    const c2 = Model.serverVM(inc2).recovery.chart;
+    assert.equal(c2.points.some((p) => p[2]), false, '빈 구간 없으면 점선 없음');
+    assert.equal(c2.points.filter((p) => p[1] > 2000).length, 2 + 7, '알람 2개 + 조치 전 측정값 7개 (조치 뒤 11.5분 값은 뺌)');
+    assert.doesNotMatch(Pages.chartSvg(c2), /측정값 없음/);
   }
 
   // 3) 서버 띄우기 (가짜 Slack, 가짜 실행기, 가짜 회복 확인)
@@ -111,6 +126,14 @@ async function main() {
     for (const c of [p1, u1]) assert.ok(textOf(c.msg).includes(`https://oncall.example/incidents/${id}`), '자세히 보기 링크');
     assert.ok(textOf(u1.msg).includes('AI 원인 분석 추가') && textOf(u1.msg).includes('자세히 보기에서 승인'));
     for (const c of [p1, u1]) assert.ok(!/"(approve|alt|reject)"/.test(textOf(c.msg)), 'Slack 메시지에 승인 버튼 없음');
+
+    // 감시기 측정값: 처리 중인 장애(dataset로 찾음)에 쌓이고, 같은 시각은 한 번만, 형식이 틀리면 거부
+    const sample = (b) => post('/api/live-samples', JSON.stringify(b), { 'Content-Type': 'application/json' });
+    assert.equal((await sample({ dataset: 'S1_deploy_rollback', at: 1000, p90_ms: 2020, err_pct: 0 })).status, 200);
+    assert.equal((await sample({ dataset: 'S1_deploy_rollback', at: 1000, p90_ms: 2021, err_pct: 0 })).status, 200);
+    assert.deepEqual(app.store.get(id).liveSamples, [{ at: 1000, p90_ms: 2021, err_pct: 0 }]);
+    assert.equal((await sample({ dataset: 'nope', at: 1, p90_ms: 1 })).status, 404);
+    assert.equal((await sample({ dataset: 'S1_deploy_rollback' })).status, 400);
 
     // 화면 200
     for (const p of ['/', '/?f=rcaeval', '/?f=scenario', '/verify', `/incidents/${id}`, '/incidents/live_deploy_ai_202612080541', '/incidents/S1_deploy_rollback', '/incidents/re2ob_checkoutservice_delay_1', '/login', '/web/site.css', '/web/site.js', '/index.html']) {

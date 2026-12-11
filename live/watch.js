@@ -17,6 +17,7 @@ const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const USERS = +opt('users', 6), WARM_MIN = +opt('warmup', 2), BASE_MIN = +opt('baseline', 3);
 const SERVER = process.env.ALERT_URL || `http://127.0.0.1:${process.env.PORT || 8787}/alertmanager`;
+const SAMPLES = SERVER.replace(/\/alertmanager.*$/, '/api/live-samples'); // 처리 중인 장애의 측정값 (그래프용)
 const OUT = path.join(__dirname, '..', 'data', 'state', 'live_now');
 const GROUP_WAIT_MS = 50e3;   // 첫 알람 뒤 연관 알람을 모으는 시간 (Alertmanager group_wait와 같은 역할)
 const CLEAR_MIN = 4;           // 영향 알람이 이만큼 안 나면 '끝남'으로 보고 다음 장애를 받을 준비
@@ -51,7 +52,9 @@ const log = (...a) => console.log(`[${kst(Date.now())}]`, ...a);
     if (impact.length) lastImpactAt = Date.now();
     log(`사용자 응답 p90 ${Math.round(all.p90_ms)}ms, 5xx ${all.err_pct}% · 알람 ${alerts.length}건(사용자 영향 ${impact.length})${sentId ? ' · 처리 중인 장애 있음' : ''}`);
 
-    if (sentId) { // 이미 보낸 장애: 영향 알람이 CLEAR_MIN분 동안 없으면 다시 받을 준비
+    if (sentId) { // 이미 보낸 장애: 측정값은 계속 넘기고(Slack 다시 안 보냄), 영향 알람이 CLEAR_MIN분 동안 없으면 다시 받을 준비
+      fetch(SAMPLES, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataset: sentId, at: b.to, p90_ms: all.p90_ms, err_pct: all.err_pct }), signal: AbortSignal.timeout(5000) })
+        .catch((e) => log('측정값 보내기 실패:', e.message));
       if (Date.now() - lastImpactAt > CLEAR_MIN * 60e3) { log(`영향 알람이 ${CLEAR_MIN}분 동안 없음 → 다음 장애 받을 준비`); sentId = null; firstAt = null; }
       return;
     }

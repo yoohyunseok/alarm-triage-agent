@@ -7,6 +7,7 @@
 //   POST /api/incidents/:id/decision → 웹 승인·다른 조치·거절 (로그인한 온콜만)
 //   POST /slack/actions       ← Slack 앱 Interactivity 주소 (선택). Slack에서는 조치를 승인하지 않으므로 요청이 와도 실행 없이 안내만 함
 //   POST /alertmanager        ← Alertmanager webhook_config의 url로 이 주소를 넣으면 된다
+//   POST /api/live-samples    ← 감시기(live/watch.js)가 처리 중인 장애의 측정값을 30초마다 보냄 (회복 그래프용)
 //   GET  /api/audit           → 감사 기록
 //   GET  /index.html          → 이전 데모 화면
 // 순서: 알람 수신 → 규칙 판정 즉시 → Slack 1차 알림 → AI 조사(시간 제한) → 같은 메시지에 AI 결과 덧붙임
@@ -122,6 +123,17 @@ function createApp({
         json(res, 200, { ok: true, alerts: payload.alerts.length });
         handleWebhook(payload, u.searchParams).catch((e) => audit('error', { error: e.message }));
         return;
+      }
+      // 감시기가 장애를 보낸 뒤에도 30초마다 보내는 사용자 응답 측정값 (그래프용. 판정·Slack에는 안 씀). /alertmanager와 같은 수준으로 받음
+      if (req.method === 'POST' && u.pathname === '/api/live-samples') {
+        if (process.env.PUBLIC_DEMO === '1') return json(res, 403, { ok: false, error: '공개 데모에서는 받지 않음' });
+        let b; try { b = JSON.parse(await readBody(req, 1e4)); } catch { return json(res, 400, { ok: false, error: 'JSON 형식 아님' }); }
+        const at = Number(b.at), p90 = Number(b.p90_ms);
+        if (!b.dataset || !Number.isFinite(at) || !Number.isFinite(p90)) return json(res, 400, { ok: false, error: 'dataset·at·p90_ms 필요' });
+        const inc = store.list().find((x) => x.dataset === b.dataset && !x.recoveredAt);
+        if (!inc) return json(res, 404, { ok: false, error: '처리 중인 장애 없음' });
+        store.update(inc.id, (x) => { x.liveSamples = (x.liveSamples || []).filter((s) => s.at !== at).concat({ at, p90_ms: p90, err_pct: Number(b.err_pct) || 0 }).slice(-500); });
+        return json(res, 200, { ok: true });
       }
       if (req.method === 'GET' && u.pathname === '/api/audit') {
         const rows = fs.existsSync(auditFile) ? fs.readFileSync(auditFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];

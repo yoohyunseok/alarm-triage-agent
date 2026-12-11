@@ -28,8 +28,11 @@ function nextAction(judged, tried) {
 
 // 서버에서 실제 조치 뒤 회복 확인: sample()로 사용자 요청 응답 시간을 모아 1분 창마다 판정한다.
 // sample(): { ms, err } 하나를 돌려주는 함수 (기본은 FRONTEND_URL에 GET 한 번). 트래픽 급증 여부는 여기서 알 수 없어 보통 기준만 쓴다.
+// live(): 감시기가 30초마다 보낸 측정값 [{ at, p90_ms, err_pct }]을 돌려주는 함수 (선택).
+//   '평소'도 감시기 값으로 쟀으므로, 1분 창 안에 감시기 값이 있으면 그 값으로 판정한다 (같은 방법으로 재야 비교가 맞음).
+//   창 안에 감시기 값이 없을 때만(감시기를 껐을 때 등) 직접 잰 값(sample)으로 대신한다.
 // minuteMs·everyMs는 테스트에서 줄이려고 둔 값
-async function watch({ baseP90, sample = probeFrontend, minuteMs = 60e3, everyMs = 5e3, onMinute } = {}) {
+async function watch({ baseP90, sample = probeFrontend, live = null, minuteMs = 60e3, everyMs = 5e3, onMinute } = {}) {
   const t0 = Date.now(), samples = [], wins = [];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let nextCut = t0 + minuteMs;
@@ -38,7 +41,10 @@ async function watch({ baseP90, sample = probeFrontend, minuteMs = 60e3, everyMs
     if (Date.now() >= nextCut) {
       const w = samples.filter((s) => s.t >= nextCut - minuteMs && s.t < nextCut);
       const ms = w.map((s) => s.ms).filter((x) => x != null);
-      wins.push({ from: nextCut - minuteMs, to: nextCut, p90_ms: q(ms, 0.9), err_pct: w.length ? Math.round((1000 * w.filter((s) => s.err).length) / w.length) / 10 : null, n: w.length, surge: false });
+      const lw = live ? (live() || []).filter((s) => s.at > nextCut - minuteMs && s.at <= nextCut && s.p90_ms != null) : [];
+      wins.push(lw.length
+        ? { from: nextCut - minuteMs, to: nextCut, p90_ms: q(lw.map((s) => s.p90_ms), 0.9), err_pct: Math.max(...lw.map((s) => s.err_pct || 0)), n: lw.length, surge: false, src: 'watcher' }
+        : { from: nextCut - minuteMs, to: nextCut, p90_ms: q(ms, 0.9), err_pct: w.length ? Math.round((1000 * w.filter((s) => s.err).length) / w.length) / 10 : null, n: w.length, surge: false, src: 'probe' });
       nextCut += minuteMs;
       const j = judgeWindows(wins, baseP90);
       if (onMinute) onMinute(j.wins[j.wins.length - 1]);

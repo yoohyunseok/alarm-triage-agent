@@ -85,8 +85,9 @@ function impactOf(d, r) {
   lines.push(`관련 알람 ${d.alerts}건 → 장애 1건으로 묶음`);
   return { head: kind, lines };
 }
-function chartFrom(points, baseMs, marks, { label = '사용자 응답 시간', unit = 'ms' } = {}) {
-  return points.length ? { points, baseMs, marks, label, unit } : null;
+// limitMs: 회복 기준선 (있으면 점선은 이 기준선, 평소선은 옅은 실선으로 같이 그림)
+function chartFrom(points, baseMs, marks, { label = '사용자 응답 시간', unit = 'ms', limitMs = null } = {}) {
+  return points.length ? { points, baseMs, marks, label, unit, limitMs } : null;
 }
 
 function liveVM(run) {
@@ -127,7 +128,7 @@ function liveVM(run) {
         { n: '①', t: run.inject_at, text: `장애 시작 ${hhmm(run.inject_at)}`, tone: 'start' },
         firstDec && { n: '②', t: firstDec.t, text: `${ACT[firstDec.detail.choice] || '조치'} 승인 ${hhmm(firstDec.t)}`, tone: 'act' },
         { n: '③', t: rec.t, text: `회복 확인 ${hhmm(rec.t)}`, tone: 'ok' },
-      ].filter(Boolean)),
+      ].filter(Boolean), { limitMs: surge ? surgeLimitOf(run.baseline.p90_ms) : limitOf(run.baseline.p90_ms) }),
     } : null,
     timeline: run.events.filter((e) => e.type !== 'baseline').map((e) => ({ t: hhmmss(e.t), text: liveEventText(e, j), strong: ['decision', 'recovered'].includes(e.type), after: firstDec ? e.t >= firstDec.t && e.type !== 'proposal' : false })),
     todo: rec ? T.todo : ['담당자 직접 확인'],
@@ -233,9 +234,12 @@ function serverVM(inc, trail = []) {
     // 장애 중 값: 감시기가 보낸 사용자 응답(frontend) 알람 값. 조치 전 것만
     const act0 = inc.actions[0];
     const pre = inc.alerts.filter((a) => a.labels.scope === 'user' && a.labels.service === 'frontend' && a.annotations && a.annotations.unit === 'ms' && a.annotations.value != null && a.firedAt && Date.parse(a.firedAt) < act0.at)
-      .map((a) => [Date.parse(a.firedAt), a.annotations.value]).sort((a, b) => a[0] - b[0]);
-    // 마지막 알람 ~ 조치 사이엔 측정값이 없어 점선(세 번째 값 true)으로: 조치 전까지 회복 전이라 마지막 값을 이어 둠
-    const gap = pre.length ? [[act0.at, pre[pre.length - 1][1], true]] : [];
+      .map((a) => [Date.parse(a.firedAt), a.annotations.value])
+      // 알람을 보낸 뒤 감시기가 30초마다 넘긴 측정값 (조치 전까지)
+      .concat((inc.liveSamples || []).filter((s) => s.at < act0.at).map((s) => [s.at, s.p90_ms]))
+      .sort((a, b) => a[0] - b[0]);
+    // 마지막 값 ~ 조치 사이가 90초 넘게 비면(감시기가 꺼져 있었을 때 등) 측정 없는 구간이라 점선(세 번째 값 true)으로: 조치 전까지 회복 전이라 마지막 값을 이어 둠
+    const gap = pre.length && act0.at - pre[pre.length - 1][0] > 90e3 ? [[act0.at, pre[pre.length - 1][1], true]] : [];
     const startAt = pre.length ? pre[0][0] : startedAt;
     recovery = {
       head: recAct ? `${A[recAct.type]} ${Math.round((recAct.recovery.passedAt - recAct.at) / 60e3)}분 뒤 평소 수준으로 회복` : '아직 회복 기준 미달',
@@ -244,7 +248,7 @@ function serverVM(inc, trail = []) {
         { n: '①', t: startAt, text: `장애 시작 ${hhmm(startAt)}`, tone: 'start' },
         firstDec && { n: '②', t: firstDec.at, text: `${ACT[firstDec.action]} 승인 ${hhmm(firstDec.at)}`, tone: 'act' },
         inc.recoveredAt && { n: '③', t: inc.recoveredAt, text: `회복 확인 ${hhmm(inc.recoveredAt)}`, tone: 'ok' },
-      ].filter(Boolean)),
+      ].filter(Boolean), { limitMs: limitOf(inc.baseMs) }),
     };
   }
   const prop = inc.proposal;
