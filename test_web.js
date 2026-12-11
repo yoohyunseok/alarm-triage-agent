@@ -95,10 +95,11 @@ async function main() {
     assert.equal(c.limitMs, 49, '회복 기준 = max(39×1.2, 39+10)');
     assert.match(Pages.chartSvg(c), /회복 기준 49ms/); assert.match(Pages.chartSvg(c), /평소 39ms/);
     // 감시기가 조치 직전까지 30초마다 넘긴 값이 있으면 점선 없이 실제 값으로 이어짐 (조치 뒤 값은 회복 확인 측정값만 씀)
-    const inc2 = { ...inc, liveSamples: [5, 6, 7, 8, 9, 10, 10.5, 11.5].map((m) => ({ at: t(m), p90_ms: 2020 + m, err_pct: 0 })) };
+    const inc2 = { ...inc, liveSamples: [5, 6, 7, 8, 9, 10, 10.5].map((m) => ({ at: t(m), p90_ms: 2020 + m, err_pct: 0 })).concat([11.5, 12, 12.5, 13, 14, 14.5].map((m) => ({ at: t(m), p90_ms: 36, err_pct: 0 }))) };
     const c2 = Model.serverVM(inc2).recovery.chart;
     assert.equal(c2.points.some((p) => p[2]), false, '빈 구간 없으면 점선 없음');
-    assert.equal(c2.points.filter((p) => p[1] > 2000).length, 2 + 7, '알람 2개 + 조치 전 측정값 7개 (조치 뒤 11.5분 값은 뺌)');
+    assert.equal(c2.points.filter((p) => p[1] > 2000).length, 2 + 7, '알람 2개 + 조치 전 측정값 7개');
+    assert.deepEqual(c2.points.filter((p) => p[0] > t(11)).map((p) => p[0]), [11.5, 12, 12.5, 13, 14].map(t), '조치 뒤엔 감시기 30초 값 (회복 확인 시각까지, 1분 창 값 대신. 마지막 창 끝(14분)은 감시기 값과 같은 시각이라 안 붙음)');
     assert.doesNotMatch(Pages.chartSvg(c2), /측정값 없음/);
   }
 

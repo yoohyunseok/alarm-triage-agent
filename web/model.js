@@ -241,10 +241,17 @@ function serverVM(inc, trail = []) {
     // 마지막 값 ~ 조치 사이가 90초 넘게 비면(감시기가 꺼져 있었을 때 등) 측정 없는 구간이라 점선(세 번째 값 true)으로: 조치 전까지 회복 전이라 마지막 값을 이어 둠
     const gap = pre.length && act0.at - pre[pre.length - 1][0] > 90e3 ? [[act0.at, pre[pre.length - 1][1], true]] : [];
     const startAt = pre.length ? pre[0][0] : startedAt;
+    // 조치 뒤: 감시기 30초 값이 있으면 그대로 그림 (1분 창 끝에만 찍으면 실제보다 천천히 떨어져 보여서). 없으면 회복 확인 1분 창 값
+    const endAt = inc.recoveredAt || wins[wins.length - 1].to;
+    const postLive = (inc.liveSamples || []).filter((s) => s.at > act0.at && s.at <= endAt && s.p90_ms != null).map((s) => [s.at, s.p90_ms]).sort((a, b) => a[0] - b[0]);
+    const winPts = wins.filter((w) => w.p90_ms != null).map((w) => [w.to, w.p90_ms]);
+    // 마지막 회복 판정 창이 감시기 마지막 값보다 늦게 끝나면 그 창 값까지 이어 ③ 점에 닿게 함
+    const lastWin = winPts[winPts.length - 1];
+    const post = postLive.length ? postLive.concat(lastWin && lastWin[0] > postLive[postLive.length - 1][0] ? [lastWin] : []) : winPts;
     recovery = {
       head: recAct ? `${A[recAct.type]} ${Math.round((recAct.recovery.passedAt - recAct.at) / 60e3)}분 뒤 평소 수준으로 회복` : '아직 회복 기준 미달',
       rule: `회복 기준: 평소의 120%와 +10ms 중 큰 값(${limitOf(inc.baseMs)}ms) 이하가 ${RECOVER.minutes}분 연속`,
-      chart: chartFrom([...pre, ...gap, ...wins.filter((w) => w.p90_ms != null).map((w) => [w.to, w.p90_ms])], inc.baseMs, [
+      chart: chartFrom([...pre, ...gap, ...post], inc.baseMs, [
         { n: '①', t: startAt, text: `장애 시작 ${hhmm(startAt)}`, tone: 'start' },
         firstDec && { n: '②', t: firstDec.at, text: `${ACT[firstDec.action]} 승인 ${hhmm(firstDec.at)}`, tone: 'act' },
         inc.recoveredAt && { n: '③', t: inc.recoveredAt, text: `회복 확인 ${hhmm(inc.recoveredAt)}`, tone: 'ok' },
