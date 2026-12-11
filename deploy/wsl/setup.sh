@@ -16,7 +16,7 @@ if [ "$(ps -p 1 -o comm=)" != "systemd" ]; then
 fi
 
 say "1/6 코드 복사 (PC 폴더 → $APP)"
-sudo apt-get update -qq >/dev/null; sudo apt-get install -y -qq rsync unzip curl ca-certificates openssl >/dev/null
+sudo apt-get update -qq >/dev/null; sudo apt-get install -y -qq rsync unzip curl ca-certificates openssl build-essential >/dev/null
 EX=(--exclude .git --exclude node_modules --exclude 'data/state/' --exclude data/audit.jsonl --exclude 'live/env/state.json')
 [ -f "$APP/.env" ] && EX+=(--exclude .env)   # 처음 한 번만 .env를 가져오고, 이후에는 리눅스 쪽 값을 유지
 mkdir -p "$APP"; rsync -a "${EX[@]}" "$SRC/" "$APP/"
