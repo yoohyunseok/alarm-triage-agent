@@ -230,11 +230,18 @@ function serverVM(inc, trail = []) {
   let recovery = null;
   const wins = inc.actions.flatMap((a) => (a.recovery && a.recovery.wins) || []);
   if (wins.length && inc.baseMs != null) {
+    // 장애 중 값: 감시기가 보낸 사용자 응답(frontend) 알람 값. 조치 전 것만
+    const act0 = inc.actions[0];
+    const pre = inc.alerts.filter((a) => a.labels.scope === 'user' && a.labels.service === 'frontend' && a.annotations && a.annotations.unit === 'ms' && a.annotations.value != null && a.firedAt && Date.parse(a.firedAt) < act0.at)
+      .map((a) => [Date.parse(a.firedAt), a.annotations.value]).sort((a, b) => a[0] - b[0]);
+    // 마지막 알람 ~ 조치 사이엔 측정값이 없어 점선(세 번째 값 true)으로: 조치 전까지 회복 전이라 마지막 값을 이어 둠
+    const gap = pre.length ? [[act0.at, pre[pre.length - 1][1], true]] : [];
+    const startAt = pre.length ? pre[0][0] : startedAt;
     recovery = {
       head: recAct ? `${A[recAct.type]} ${Math.round((recAct.recovery.passedAt - recAct.at) / 60e3)}분 뒤 평소 수준으로 회복` : '아직 회복 기준 미달',
       rule: `회복 기준: 평소의 120%와 +10ms 중 큰 값(${limitOf(inc.baseMs)}ms) 이하가 ${RECOVER.minutes}분 연속`,
-      chart: chartFrom(wins.filter((w) => w.p90_ms != null).map((w) => [w.to, w.p90_ms]), inc.baseMs, [
-        { n: '①', t: startedAt, text: `장애 시작 ${hhmm(startedAt)}`, tone: 'start' },
+      chart: chartFrom([...pre, ...gap, ...wins.filter((w) => w.p90_ms != null).map((w) => [w.to, w.p90_ms])], inc.baseMs, [
+        { n: '①', t: startAt, text: `장애 시작 ${hhmm(startAt)}`, tone: 'start' },
         firstDec && { n: '②', t: firstDec.at, text: `${ACT[firstDec.action]} 승인 ${hhmm(firstDec.at)}`, tone: 'act' },
         inc.recoveredAt && { n: '③', t: inc.recoveredAt, text: `회복 확인 ${hhmm(inc.recoveredAt)}`, tone: 'ok' },
       ].filter(Boolean)),

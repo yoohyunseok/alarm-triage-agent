@@ -67,7 +67,8 @@ function chartSvg(c) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.label)}: 평소 ${fmt(c.baseMs)}, 최고 ${fmt(peak[1])}">
 <line x1="${L}" y1="${y(c.baseMs)}" x2="${R}" y2="${y(c.baseMs)}" stroke="#8a94a6" stroke-dasharray="6 6"/>
 <text x="${L + 4}" y="${y(c.baseMs) - 8}" font-size="20" fill="#5b6472">평소 ${fmt(c.baseMs)}</text>
-<polyline points="${c.points.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="#1f5ef5" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+${c.points.slice(1).map((p, i) => { const a = c.points[i]; return `<line x1="${x(a[0]).toFixed(1)}" y1="${y(a[1]).toFixed(1)}" x2="${x(p[0]).toFixed(1)}" y2="${y(p[1]).toFixed(1)}" stroke="#1f5ef5" stroke-width="4" stroke-linecap="round"${p[2] ? ' stroke-dasharray="4 10" opacity="0.6"' : ''}/>`; }).join('')}
+${c.points.some((p) => p[2]) ? `<text x="${R - 4}" y="${T - 14}" font-size="18" text-anchor="end" fill="#5b6472">점선: 측정값 없음 (조치 전까지 장애 계속)</text>` : ''}
 <text x="${Math.min(R - 120, x(peak[0]) + 8)}" y="${Math.max(22, y(peak[1]) - 10)}" font-size="20" fill="#1a1d23">${fmt(peak[1])}</text>
 ${c.marks.map((m) => `<circle cx="${x(m.t).toFixed(1)}" cy="${y(at(m.t)).toFixed(1)}" r="9" fill="${tone[m.tone]}" stroke="#fff" stroke-width="3"/>`).join('')}
 ${c.marks.map(label).join('')}

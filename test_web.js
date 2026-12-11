@@ -70,6 +70,23 @@ async function main() {
   const slow = await watch({ baseP90: 20, sample: async () => ({ ms: 900, err: false }), minuteMs: 20, everyMs: 5 });
   assert.equal(slow.recovered, false);
 
+  // 2-1) 실시간 장애 회복 그래프: 장애 중 값(알람)이 들어가고, 측정 없는 구간은 점선, ①은 첫 알람 시각
+  {
+    const Model = require('./web/model.js'), Pages = require('./web/pages.js');
+    const t = (m) => Date.parse('2026-12-11T15:59:00Z') + m * 60e3;
+    const al = (svc, m, v) => ({ labels: { scope: 'user', service: svc, alertname: 'HighLatency' }, annotations: { value: v, unit: 'ms' }, firedAt: new Date(t(m)).toISOString(), bucket: 0 });
+    const inc = {
+      id: 'g', createdAt: t(5), phase: 'recovered', recoveredAt: t(14), baseMs: 39, title: 'x', alerts: [al('checkoutservice', 0, 2026), al('frontend', 0.5, 2022), al('frontend', 4, 2077)],
+      result: { verdict: '즉시 호출', groups: [] }, decisions: [{ status: '승인', action: 'rollback', at: t(11) }],
+      actions: [{ type: 'rollback', at: t(11), recovery: { recovered: true, passedAt: t(14), wins: [{ to: t(12), p90_ms: 35 }, { to: t(13), p90_ms: 34 }, { to: t(14), p90_ms: 44 }] } }],
+    };
+    const c = Model.serverVM(inc).recovery.chart;
+    assert.deepEqual(c.points.map((p) => p[1]), [2022, 2077, 2077, 35, 34, 44], '장애 중 frontend 값 + 조치 시점까지 이어 둔 값 + 회복 측정값');
+    assert.deepEqual(c.points.map((p) => !!p[2]), [false, false, true, false, false, false], '마지막 알람~조치 구간만 점선');
+    assert.equal(c.marks[0].t, t(0.5), '①은 첫 사용자 영향 알람 시각');
+    assert.match(Pages.chartSvg(c), /stroke-dasharray="4 10"/);
+  }
+
   // 3) 서버 띄우기 (가짜 Slack, 가짜 실행기, 가짜 회복 확인)
   const slack = fakeSlack();
   const executed = [];
