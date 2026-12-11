@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 실제 환경(Online Boutique 축소판) 이미지 만들기. Linux + Docker + Go + Node 22 + Python 3.13 필요.
+# 실제 환경(Online Boutique 축소판) 이미지 만들기. Linux + Docker + Go + Node 22 필요 (Python 패키지는 Docker 안에서 받음).
 # 구글 공식 이미지 저장소를 못 쓰는 환경이라 소스에서 직접 빌드한다. (원본: GoogleCloudPlatform/microservices-demo)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -18,7 +18,8 @@ printf 'FROM node:22-bookworm-slim\nWORKDIR /app\nCOPY . .\nENTRYPOINT ["node","
 printf 'FROM node:22-bookworm-slim\nWORKDIR /app\nCOPY . .\nENTRYPOINT ["node","index.js"]\n' > "$I/paymentservice/Dockerfile"
 # Python 이메일 서비스
 cp -r "$S/emailservice" "$I/emailservice"; rm -f "$I/emailservice/Dockerfile" "$I/emailservice/.dockerignore"
-pip install -q --target "$I/emailservice/deps" grpcio==1.76.0 grpcio-health-checking==1.76.0 grpcio-status==1.76.0 jinja2 python-json-logger google-api-core google-auth opentelemetry-api==1.39.1 opentelemetry-sdk==1.39.1 opentelemetry-instrumentation-grpc==0.60b1 opentelemetry-exporter-otlp-proto-grpc==1.39.1 protobuf==6.33.5
+# 서비스 이미지와 같은 Python 3.13으로 받아야 grpcio 같은 컴파일된 패키지가 맞는다
+docker run --rm --network host --user "$(id -u):$(id -g)" -e HOME=/tmp -e HTTPS_PROXY="${HTTPS_PROXY:-}" -v "$I/emailservice":/w python:3.13-slim pip install -q --root-user-action=ignore --target /w/deps grpcio==1.76.0 grpcio-health-checking==1.76.0 grpcio-status==1.76.0 jinja2 python-json-logger google-api-core google-auth opentelemetry-api==1.39.1 opentelemetry-sdk==1.39.1 opentelemetry-instrumentation-grpc==0.60b1 opentelemetry-exporter-otlp-proto-grpc==1.39.1 protobuf==6.33.5
 printf 'FROM python:3.13-slim\nWORKDIR /app\nCOPY . .\nENV PYTHONPATH=/app/deps PYTHONUNBUFFERED=1\nENTRYPOINT ["python","email_server.py"]\n' > "$I/emailservice/Dockerfile"
 for s in frontend productcatalogservice shippingservice currencyservice paymentservice emailservice checkoutservice; do docker build -q -t ob/$s:v1 "$I/$s"; done
 docker build -q -t ob/checkoutservice:v2 "$I/checkoutservice_v2"

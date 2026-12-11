@@ -1,0 +1,17 @@
+# Render 무료 호스팅용 설정 (제출용 공개 데모 주소). 기록 재생 전용:
+# - PUBLIC_DEMO=1 → /alertmanager로 알람을 받지 않음
+# - ONCALL_PASSWORD를 넣지 않음 → 온콜 로그인 꺼짐 → 실제 조치 없음
+# - GEMINI·Slack 키를 넣지 않음
+services:
+  - type: web
+    name: alarm-agent-demo
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --omit=dev
+    startCommand: node server.js
+    envVars:
+      - key: PUBLIC_DEMO
+        value: "1"
+      - key: NODE_VERSION
+        value: "22"

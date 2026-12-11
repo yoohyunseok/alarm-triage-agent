@@ -34,6 +34,11 @@ const kstNow = () => new Date(Date.now() + 9 * 3600e3).toISOString().replace('T'
 const cases = Object.fromEntries(fs.readdirSync(path.join(ROOT, 'data/cases')).filter((f) => f.startsWith('re2ob')).map((f) => [f.slice(0, -5), path.join(ROOT, 'data/cases', f)]));
 const scenarios = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/scenarios.json')));
 function loadDataset(id) {
+  // 실제 환경 감시기(live/watch.js)가 알람과 함께 남긴 지표·트레이스·로그·배포 기록 스냅숏
+  if (/^live_watch_[0-9A-Za-z_]+$/.test(String(id))) {
+    const f = path.join(ROOT, 'data', 'state', 'live_now', id + '.json');
+    return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f)) : null;
+  }
   const sc = scenarios.find((s) => s.id === id);
   const file = cases[sc ? sc.base : id];
   return file ? { caseData: JSON.parse(fs.readFileSync(file)), scenario: sc || null } : null;
@@ -108,6 +113,8 @@ function createApp({
       const page = { user, authEnabled: auth.enabled };
 
       if (req.method === 'POST' && u.pathname === '/alertmanager') {
+        // 공개 데모(PUBLIC_DEMO=1): 아무나 알람을 넣지 못하게 막고, 저장된 기록 재생만 보여 준다
+        if (process.env.PUBLIC_DEMO === '1') return json(res, 403, { ok: false, error: '공개 데모에서는 알람을 받지 않음 (기록 재생 전용)' });
         let payload;
         try { payload = JSON.parse(await readBody(req)); episodeFromWebhook(payload, { loadDataset }); }
         catch (e) { audit('alert_rejected', { error: e.message }); return json(res, 400, { ok: false, error: e.message }); }

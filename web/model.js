@@ -288,7 +288,10 @@ function detail(store, id) {
 function verifyData() {
   const E = experiments();
   const pct = (o) => (o.n ? Math.round((o.ok / o.n) * 100) : 0);
-  return { ev: E.ev, pct, sens: E.sens, live: loadLiveRuns().length, counts: { rcaeval: E.episodes.filter((e) => e.kind === 'rcaeval').length, scenario: E.episodes.filter((e) => e.kind === 'scenario').length }, titleOf: (id) => expTitle(E.episodes[E.byId[id]]) };
+  // Gemini vs Claude Sonnet 비교 (12/8, scripts/compare_claude.js 결과). 없으면 카드 안 보임
+  const mf = path.join(ROOT, 'data', 'timing_claude_sonnet.json');
+  const models = fs.existsSync(mf) ? JSON.parse(fs.readFileSync(mf, 'utf8')).summary : null;
+  return { ev: E.ev, pct, sens: E.sens, models, live: loadLiveRuns().length, counts: { rcaeval: E.episodes.filter((e) => e.kind === 'rcaeval').length, scenario: E.episodes.filter((e) => e.kind === 'scenario').length }, titleOf: (id) => expTitle(E.episodes[E.byId[id]]) };
 }
 
 module.exports = { listData, detail, verifyData, experiments, liveVM, serverVM, expVM, when, hhmm };

@@ -180,7 +180,7 @@ ${recBox}
 
 // ── 검증 결과 ──
 function verifyPage({ data, user, authEnabled }) {
-  const { ev, pct, sens, live, counts, titleOf } = data;
+  const { ev, pct, sens, models, live, counts, titleOf } = data;
   const b = ev.base, a = ev.agent;
   const sensTable = (g, first) => !sens ? '' : `<div class="tablebox"><table><thead><tr><th>${first}</th><th>알람</th><th>호출</th><th>놓친 장애</th><th>평소 구간 잘못된 알람</th></tr></thead><tbody>
 ${sens.rows.filter((r) => r.group === g).map((r) => { const on = r.latencyX === sens.chosen.latencyX && r.latencyAddMs === sens.chosen.latencyAddMs && r.pageMin === sens.chosen.pageMin; return `<tr${on ? ' class="on"' : ''}><td>${g.startsWith('응답') ? `평소 ${r.latencyX}배 + ${r.latencyAddMs}ms` : `${r.pageMin}분`}${on ? ' (사용 중)' : ''}</td><td>${r.alerts}</td><td>${r.pages}</td><td>${r.missed}/${r.impact}</td><td>${r.falseBefore}</td></tr>`; }).join('')}</tbody></table></div>`;
@@ -195,6 +195,12 @@ ${sens.rows.filter((r) => r.group === g).map((r) => { const on = r.latencyX === 
   <div class="card c-gray"><div class="h4">실험 데이터 (RCAEval ${counts.rcaeval}건)</div><p class="s">장애 주입 실험 데이터. 정답(원인 서비스)이 있어 <b>정확도 측정</b>에 사용</p></div>
   <div class="card c-gray"><div class="h4">직접 띄운 쇼핑몰 (${live}건)</div><p class="s">Online Boutique(구글 공개 예제 쇼핑몰)에 장애를 직접 넣어 <b>알람부터 롤백·회복까지 실제 동작</b> 확인</p></div>
 </div>
+${models ? `<div class="card c-gray"><div class="h4">AI 모델을 바꾸면? (Gemini 무료 → Claude Sonnet)</div>
+<div class="tablebox"><table><thead><tr><th></th><th>Gemini 무료</th><th>Claude Sonnet</th></tr></thead><tbody>
+<tr><td>결론(판정)을 낸 사례</td><td>${models.gemini.done}</td><td>${models.claude.done}</td></tr>
+<tr><td>원인 서비스 정답</td><td>${models.gemini.root_ok}</td><td>${models.claude.root_ok}</td></tr>
+<tr><td>조사 시간 중앙값</td><td>${models.gemini.median_s}초</td><td>${models.claude.median_s}초</td></tr></tbody></table></div>
+<p class="note">같은 지시문·같은 조회 도구로 6건만 비교 (화면의 AI 기록은 Gemini). 모델은 설정 한 줄로 바꿀 수 있고, 어느 모델이든 틀리면 규칙 하한선과 온콜 승인이 막음</p></div>` : ''}
 <details class="more"><summary>자세히 보기 · 사례별 결과표, 기준을 바꿔도 결과가 유지되는지</summary>
 <h2>사례별 결과</h2>
 <div class="tablebox"><table class="list"><thead><tr><th>사례</th><th>정답 원인</th><th>단순 방식 담당</th><th>에이전트 담당</th><th>판정</th></tr></thead><tbody>
