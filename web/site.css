@@ -13,7 +13,6 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .ghost{font:inherit;font-size:14px;color:var(--ink);text-decoration:none;border:1px solid #dfe3ea;border-radius:999px;padding:8px 16px;background:#fff;cursor:pointer;min-height:40px;display:inline-flex;align-items:center}
 .who{display:flex;gap:8px;align-items:center;font-size:14px;margin:0}
 .wrap{max-width:1080px;margin:0 auto;padding:16px 24px 56px;display:flex;flex-direction:column;gap:24px}
-.foot{text-align:center;padding:0 0 32px;font-size:13px}.foot a{color:var(--mute)}
 .head{text-align:center;display:flex;flex-direction:column;gap:6px;padding-top:16px}
 h1{margin:0;font-size:30px;font-weight:800;line-height:1.35}
 .sub{margin:0;font-size:15px;color:var(--mute)}

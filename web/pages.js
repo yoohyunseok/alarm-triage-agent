@@ -19,7 +19,6 @@ function layout({ title, tab, body, user, authEnabled, next = '/' }) {
 <body><header class="top"><a class="brand" href="/">온콜 도우미</a>
 <nav class="pills" aria-label="화면">${t('list', '/', '장애 목록')}${t('verify', '/verify', '검증 결과')}</nav>${authEnabled || user ? login : '<span></span>'}</header>
 <main class="wrap">${body}</main>
-<footer class="foot"><a href="/index.html">이전 데모 화면</a></footer>
 <script src="/web/site.js" defer></script></body></html>`;
 }
 
