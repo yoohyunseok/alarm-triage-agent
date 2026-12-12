@@ -146,6 +146,8 @@ function fake(root, verdict) {
     assert.ok(btnsOf(m).every((b) => b.url && !['approve', 'alt', 'reject'].includes(b.action_id) && b.type === 'button'), '승인·다른 조치·거절 버튼 없음');
     assert.ok(!m.blocks.some((b) => b.type === 'actions' && b.elements.some((e) => e.type === 'static_select')), '조치 고르기 메뉴 없음');
   }
+  // 새 메시지로 보낼 때(웹훅)는 1차 내용 없이 AI 분석만
+  for (const r of [{ ...r1, verdict: '즉시 호출' }, f1]) { const t = JSON.stringify(Slack.aiMessage(s1, r, { only: true }).blocks); assert.ok(t.includes('AI 원인 분석') && !t.includes('장애 1건으로 묶음') && !t.includes('divider')); }
   assert.ok(Slack.aiMessage(s1, f1).text.includes('AI 조사 실패, 규칙 판정만 적용'));
   console.log('모든 테스트 통과');
 })().catch((e) => { console.error(e); process.exit(1); });
