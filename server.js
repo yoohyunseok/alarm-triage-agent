@@ -152,7 +152,7 @@ function createApp({
         const real = !!user && vm.source === 'server';
         if (vm.source === 'server') {
           if (user) { flow.viewed(vm.id, user.name); vm.timeline = Model.detail(store, vm.id).timeline; } // 조회 기록은 로그인한 온콜만
-          if (vm.action) vm.action.commands = Object.fromEntries(vm.action.allowed.map((t) => { try { const p = plan(t, vm.action.svc); return [t, p.command || p.note]; } catch (e) { return [t, `명령 확인 실패: ${e.message}`]; } }));
+          if (vm.action) vm.action.commands = Object.fromEntries(vm.action.allowed.map((t) => { const ran = vm.phase !== 'pending' && vm.action.actions.filter((x) => x.type === t && x.command).pop(); if (ran) return [t, ran.command]; try { const p = plan(t, vm.action.svc); return [t, p.command || p.note]; } catch (e) { return [t, `명령 확인 실패: ${e.message}`]; } }));
         }
         return send(res, 200, Pages.detailPage({ vm, real, ...page }));
       }

@@ -198,6 +198,8 @@ async function main() {
     assert.equal(executed.length, 1, '조치는 1번만 실행'); assert.deepEqual(executed[0], ['rollback', 'checkoutservice']);
     const inc = app.store.get(id);
     assert.equal(inc.decisions.length, 1); assert.equal(inc.decision.via, '웹');
+    const doneHtml = await (await get(`/incidents/${id}`, { Cookie: cookie })).text();
+    assert.ok(doneHtml.includes(`<dt>실행 명령</dt><dd><code>${inc.actions[0].result.command}</code>`), '실행 뒤에는 실제 실행한 명령을 보여줌');
     const by = inc.decision.by;
     assert.ok((await (ra.status === 409 ? ra : rb).json()).error.startsWith(`이미 처리됨 (${by}, 웹`));
     // Slack에는 상태만: 원래 메시지를 '승인됨 · 누가 · 언제 · 무엇'으로 고침 (버튼 없음)
