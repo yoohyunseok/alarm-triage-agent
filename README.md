@@ -9,6 +9,9 @@ ENSAPIA 채용 연계 공모전 (개발 트랙) · 주제: *AI 에이전트로 �
 **▶ 데모: https://alarm-agent-demo.onrender.com**
 (무료 서버라 한동안 접속이 없으면 잠듭니다. 처음 열 때 1분쯤 걸릴 수 있습니다. 공개 데모는 기록을 재생하며, 실제 조치는 실행하지 않습니다.)
 
+- [시연 영상 (2분 31초)](https://drive.google.com/file/d/1S3OxtHADR24K-7dObmIv3lS_Gs6fYp-u/view)
+- [프로젝트 소개 PDF](https://drive.google.com/file/d/1OuNaWYoHa4LmgzkhNnr-2-Y9nAQr3lC_/view)
+
 ---
 
 ## 📌 한눈에 보기
