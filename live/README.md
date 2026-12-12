@@ -1,6 +1,6 @@
 # 실제 환경 실행 (live)
 
-데모의 '모의 실행'을 보완하려고, Online Boutique를 직접 띄우고 장애를 진짜로 넣은 뒤 AI 제안을 승인하면 진짜로 조치하고 실제 지표로 회복을 판정한다.
+실험 데이터 검증을 보완하려고, Online Boutique를 직접 띄우고 장애를 진짜로 넣은 뒤 AI 제안을 승인하면 진짜로 조치하고 실제 지표로 회복을 판정한다.
 
 | 파일 | 역할 |
 |---|---|
@@ -16,7 +16,7 @@
 ```
 bash live/env/build.sh && (cd live/env && docker compose up -d)
 node live/run.js deploy      # 사례 2: 배포 직후 지연 → 롤백
-node live/run.js runaway     # 환율 서비스 CPU 폭주 → 재시작
+node live/run.js runaway     # 환율 서비스 CPU 폭주 → 스케일아웃, 미회복이면 재시작
 node live/run.js traffic     # 트래픽 4배 급증 → 스케일아웃 (환율 CPU 한도 0.12코어)
 node scripts/build_live.js
 ```
@@ -33,11 +33,12 @@ node scripts/build_live.js
 - 스케일아웃 순간 3~4초 동안 오류(약 6%)가 난다. 새 복제본이 준비되기 전에 요청을 받기 때문이고, 실제 결과라 그대로 둔다.
 기록 실행에서 '온콜 승인'은 운영자가 대신 눌렀고, 화면에서는 그 기록을 재생한다.
 
-## 시연용 연속 감시 (클라우드 VM)
+## 시연용 연속 감시 (WSL 또는 클라우드 VM)
 `run.js`는 한 번에 전부 하는 기록용이고, 시연에서는 역할을 나눈다.
 - `watch.js`: 가짜 사용자 부하 + 30초 수집을 계속 돌리고, 알람 기준을 넘으면 Alertmanager 웹훅 형식으로 `server.js`의 `/alertmanager`에 보낸다. 보낼 때 지표·트레이스·로그·배포 기록 스냅숏을 `data/state/live_now/`에 남기고 `dataset` 라벨로 가리킨다(AI가 이걸 조회).
   - 언제 보내나: 규칙상 '즉시 호출'(사용자 영향 + 5분 이상 지속, 5xx 10% 이상, 자원 한도 임박)이 되는 순간. 영향이 10분 넘게 이어지면 대시보드 수준이어도 보낸다.
   - 한 장애에 한 번만 보내고, 영향 알람이 4분 동안 없으면 다음 장애를 받는다.
-- `inject.js`: 장애 넣기(deploy, runaway, reset). 공개 웹에는 이 기능이 없다. SSH로 VM에 들어온 사람만 쓴다.
+  - 장애를 보낸 뒤에도 30초마다 응답 시간을 `server.js`에 넘긴다. 회복 판정과 회복 그래프가 이 값을 쓴다(평소 값과 같은 방식으로 잰 값이라 바로 비교할 수 있다). 감시기 값이 없으면 `recovery.js`가 직접 잰다.
+- `inject.js`: 장애 넣기(deploy, runaway, reset). 공개 웹에는 이 기능이 없다. WSL이나 VM에 직접 들어온 사람만 쓴다.
 - 그다음(규칙 판정 → Slack → AI 조사 → 웹 승인 → 실제 조치 → 회복 판정)은 `server.js`. 실제 조치는 온콜 로그인 + 서버가 직접 받은 알람일 때만.
-- VM에서는 `deploy/gcp/demo.sh`로 감싼다 (start, log, deploy, stop, reset).
+- `deploy/gcp/demo.sh`로 감싼다 (start, log, deploy, stop, reset). 설치는 WSL이면 `deploy/wsl/setup.sh`, VM이면 `deploy/gcp/setup.sh`.

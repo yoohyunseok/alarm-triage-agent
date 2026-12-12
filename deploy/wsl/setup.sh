@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 내 PC(Windows)의 WSL2 Ubuntu에 시연 환경 설치. Ubuntu 창에서 (경로를 따옴표로 감쌈):
-#   bash "/mnt/c/Users/UserName/OneDrive/바탕 화면/ENSAPIA/alarm-agent/deploy/wsl/setup.sh"
+#   bash "/mnt/c/<이 저장소 폴더>/deploy/wsl/setup.sh"
 # 하는 일: PC 폴더의 코드를 리눅스 쪽(~/alarm-agent)으로 복사 → Node·Docker·Go 설치 → 온콜 웹사이트 실행
 #          → 쇼핑몰(Online Boutique) 빌드·실행(뒤에서 20~40분, 기록: ~/ob-build.log)
 # 코드를 PC에서 고친 뒤 다시 실행하면 코드만 새로 복사하고 웹사이트를 다시 시작한다(.env와 기록은 그대로).

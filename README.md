@@ -6,6 +6,9 @@
 
 ENSAPIA 채용 연계 공모전 (개발 트랙) · 주제: *AI 에이전트로 서비스 운영 업무 개선하기*
 
+**▶ 데모: https://alarm-agent-demo.onrender.com**
+(무료 서버라 한동안 접속이 없으면 잠듭니다. 처음 열 때 1분쯤 걸릴 수 있습니다. 공개 데모는 기록을 재생하며, 실제 조치는 실행하지 않습니다.)
+
 ---
 
 ## 📌 한눈에 보기
@@ -87,7 +90,7 @@ AI의 '자기 확신도'는 판정에 쓰지 않습니다. 판정 기준은 규�
 
 ## 🧪 실제 환경에서도 해 봤습니다
 
-데모의 '모의 실행'을 보완하려고, 쇼핑몰 예제 서비스(Online Boutique)를 직접 띄우고 장애를 진짜로 넣었습니다.
+실험 데이터 검증을 보완하려고, 쇼핑몰 예제 서비스(Online Boutique)를 직접 띄우고 장애를 진짜로 넣었습니다.
 AI 제안을 승인하면 실제로 조치하고, 실제 지표로 회복을 확인합니다.
 
 | 실험 | 넣은 장애 | AI가 찾은 원인 | 조치 | 결과 |
@@ -95,6 +98,8 @@ AI 제안을 승인하면 실제로 조치하고, 실제 지표로 회복을 확
 | 배포 직후 지연 | 주문마다 2초 늦어지는 '나쁜 배포' | checkout 서비스 | 직전 버전 롤백 | 회복 |
 | CPU 폭주 | 환율 서비스에 폭주 프로세스 | currency 서비스 | 스케일아웃 → 미회복이라 재시작 | 회복 |
 | 트래픽 급증 | 사용자 요청 4배 | currency 서비스 | 스케일아웃 | 회복 |
+
+12/12에는 감시부터 회복까지 이어서 시연했습니다. 나쁜 배포로 주문이 약 2초 걸리자, 사용자 영향이 5분 이어진 시점에 '즉시 호출'로 판정해 Slack에 알렸습니다. AI는 약 30초 뒤 checkout 배포를 원인으로 짚고 롤백을 제안했고, 승인 4분 뒤 회복을 확인했습니다.
 
 자세한 내용은 [`live/README.md`](live/README.md)를 보세요.
 
@@ -108,11 +113,11 @@ AI 제안을 승인하면 실제로 조치하고, 실제 지표로 회복을 확
 # 1. 테스트 (API 키 없이 동작)
 npm test
 
-# 2. 데모 화면 보기
-npx serve .          # 또는 index.html을 브라우저로 바로 열기
+# 2. 웹사이트 열기 → http://localhost:8787
+node server.js
 ```
 
-데모 화면은 미리 녹화해 둔 AI 조사 기록을 재생하므로, **API 키 없이도** 전체 흐름을 볼 수 있습니다.
+설치할 패키지는 없습니다. 로그인하지 않은 화면은 미리 녹화해 둔 AI 조사 기록을 재생하므로, **API 키 없이도** 전체 흐름을 볼 수 있습니다.
 
 <details>
 <summary><b>AI로 다시 조사하기 (Gemini 키 필요)</b></summary>
@@ -153,13 +158,13 @@ node scripts/send_alert.js S8_unrelated_deploy --ai-off   # AI가 실패해도 �
 node scripts/send_alert.js S1_deploy_rollback --print     # 보내는 웹훅 JSON 보기
 ```
 
-알람이 들어오면 ① 규칙 판정(즉시 호출/대시보드)이 1초 안에 나와 **Slack 1차 알림**이 가고, ② AI가 원인·담당자·조치를 조사해 같은 Slack 메시지에 **AI 결과와 '자세히 보기에서 승인' 링크**를 덧붙입니다. 승인은 Slack이 아니라 웹 상세 화면에서만 합니다. AI가 180초 안에 답하지 않거나 오류·무료 한도 초과면 **"AI 조사 실패, 규칙 판정만 적용"** 으로 알립니다. 알람 수신·판정·Slack 전송·AI 결과는 `data/audit.jsonl`에 감사 기록으로 남습니다.
+알람이 들어오면 ① 규칙 판정(즉시 호출/대시보드)이 1초 안에 나와 **Slack 1차 알림**이 가고, ② AI가 원인·담당자·조치를 조사해 **AI 결과와 '자세히 보기에서 승인' 링크**를 이어서 보냅니다(봇 토큰이면 같은 메시지에 덧붙이고, 웹훅이면 AI 결과만 새 메시지로). 승인은 Slack이 아니라 웹 상세 화면에서만 합니다. AI가 180초 안에 답하지 않거나 오류·무료 한도 초과면 **"AI 조사 실패, 규칙 판정만 적용"** 으로 알립니다. 알람 수신·판정·Slack 전송·AI 결과는 `data/audit.jsonl`에 감사 기록으로 남습니다.
 
-- Slack 연결: 봇 토큰(`SLACK_BOT_TOKEN` + `SLACK_CHANNEL`)이면 AI 결과를 같은 메시지에 덧붙이고, 웹에서 승인·실행·회복이 일어나면 상태만 알립니다(예: "승인됨 · 김OO · 14:51 · 롤백 실행" 메시지 갱신, 실행·회복 확인 스레드 답글). 웹훅(`SLACK_WEBHOOK_URL`)만 있으면 보내기만 합니다. 둘 다 비우면 화면 출력만 합니다.
+- Slack 연결: 봇 토큰(`SLACK_BOT_TOKEN` + `SLACK_CHANNEL`)이면 AI 결과를 같은 메시지에 덧붙이고, 웹에서 승인·실행·회복이 일어나면 상태만 알립니다(예: "승인됨 · 김OO · 14:51 · 롤백 실행" 메시지 갱신, 실행·회복 확인 스레드 답글). 웹훅(`SLACK_WEBHOOK_URL`)만 있으면 1차 알림과 AI 결과를 보내기만 하고, 승인·회복 상태는 알리지 않습니다. 둘 다 비우면 화면 출력만 합니다.
 - **Slack은 알림과 진입점만** 맡습니다. 메시지에는 승인·다른 조치·거절 버튼이 없고 '자세히 보기에서 승인' 링크(웹 상세 페이지 `/incidents/:id`)만 있습니다. 실제 조치 승인, 감사 로그, 위험 근거 확인은 웹 상세 화면 한 곳에 모읍니다. Slack 앱 Interactivity(`<PUBLIC_BASE_URL>/slack/actions`, `SLACK_SIGNING_SECRET`)는 선택이며, 버튼 요청이 와도 아무것도 실행하지 않고 '자세히 보기'로 안내만 합니다.
-- 웹사이트: `/` 장애 목록, `/incidents/:id` 장애 상세, `/verify` 검증 결과, `/index.html` 이전 데모 화면. 로그인하지 않으면 데모 모드(기록 재생, 이 브라우저에서만), `ONCALL_PASSWORD`로 로그인한 온콜만 실제 조치를 실행합니다. 상세 화면의 **승인 전 확인**에서 영향·근거·위험·권한과 실행될 명령을 보고 승인하며, 여러 명이 동시에 눌러도 먼저 누른 한 명만 적용됩니다(`data/state/incidents.json`). 장애별 **감사 로그**(알람 수신, Slack 전송, 상세 화면 조회, 결정, 실행 명령과 결과, 회복 판정)는 `data/state/incidents-audit.jsonl`에 추가만 되고, 상세 화면의 '진행 기록 (감사 로그)'로 보입니다. 데모 재생은 서버에 기록하지 않습니다. 프록시(Caddy 등) 뒤에서는 `TRUST_PROXY=1`.
-- AI가 조회하는 지표·로그·트레이스는 지금은 저장된 사례(웹훅의 `dataset` 라벨)에서 가져옵니다. 실제 도입 시에는 이 부분을 Prometheus·Jaeger·배포 시스템 API 조회로 바꿉니다.
-- AI 조사 시간 측정: `node scripts/measure.js` (결과 `data/timing.json`, 화면 비교 결과 탭의 'AI가 멈추면?')
+- 웹사이트: `/` 장애 목록, `/incidents/:id` 장애 상세, `/verify` 검증 결과, `/index.html` 초기 데모 화면(보관용). 로그인하지 않으면 데모 모드(기록 재생, 이 브라우저에서만), `ONCALL_PASSWORD`로 로그인한 온콜만 실제 조치를 실행합니다. 상세 화면의 **승인 전 확인**에서 영향·근거·위험·권한과 실행될 명령을 보고 승인하며, 여러 명이 동시에 눌러도 먼저 누른 한 명만 적용됩니다(`data/state/incidents.json`). 장애별 **감사 로그**(알람 수신, Slack 전송, 상세 화면 조회, 결정, 실행 명령과 결과, 회복 판정)는 `data/state/incidents-audit.jsonl`에 추가만 되고, 상세 화면의 '진행 기록 (감사 로그)'로 보입니다. 데모 재생은 서버에 기록하지 않습니다. 프록시(Caddy 등) 뒤에서는 `TRUST_PROXY=1`.
+- AI가 조회하는 지표·로그·트레이스는 저장된 사례나 감시기(`live/watch.js`)가 알람 순간에 남긴 스냅숏(웹훅의 `dataset` 라벨)에서 가져옵니다. 실제 도입 시에는 이 부분을 Prometheus·Jaeger·배포 시스템 API 조회로 바꿉니다.
+- AI 조사 시간 측정: `node scripts/measure.js` (결과 `data/timing.json`)
 </details>
 
 <details>
@@ -168,10 +173,12 @@ node scripts/send_alert.js S1_deploy_rollback --print     # 보내는 웹훅 JSO
 ```bash
 bash live/env/build.sh && (cd live/env && docker compose up -d)
 node live/run.js deploy      # 배포 직후 지연 → 롤백
-node live/run.js runaway     # CPU 폭주 → 재시작
+node live/run.js runaway     # CPU 폭주 → 스케일아웃, 미회복이면 재시작
 node live/run.js traffic     # 트래픽 급증 → 스케일아웃
 node scripts/build_live.js
 ```
+
+Windows(WSL)에서 감시부터 승인·회복까지 이어서 시연하려면 [`deploy/wsl/setup.sh`](deploy/wsl/setup.sh)로 설치한 뒤 `deploy/gcp/demo.sh start → log → deploy` 순서로 실행합니다.
 </details>
 
 ---
@@ -180,25 +187,30 @@ node scripts/build_live.js
 
 ```
 alarm-agent/
-├── index.html          데모 화면 (알람 목록 · 알람 상세 · 비교 결과 · 실제 환경 실행)
+├── server.js           웹사이트 + 알람 수신 서버 (Alertmanager 웹훅 → 판정 → Slack → 승인 → 조치, 감사 기록)
+├── web/                웹사이트 화면 (장애 목록 · 장애 상세 · 검증 결과)
 ├── core.js             판정 파이프라인: 알람 묶기, 규칙 판정, 런북, 조회 도구, 모의 실행
 ├── re2.js              RE2 사례 → 모니터링 알람 생성
 ├── evaluate.js         단순 임계값 vs 에이전트 비교 지표
 ├── recorded.js         AI 조사 기록 (화면에서 재생)
-├── server.js           알람 수신 서버 (Alertmanager 웹훅 → 판정 → Slack, 감사 기록)
-├── test.js             API 키 없이 도는 테스트
+├── test.js, test_web.js  API 키 없이 도는 테스트
+├── index.html          초기 데모 화면 (보관용)
 ├── lib/
 │   ├── agent.js        AI 조사 루프 (최대 12턴) + AI 실패 시 규칙 판정만 적용(triage)
 │   ├── alertmanager.js Alertmanager 웹훅 JSON ↔ 내부 알람 변환
-│   ├── slack.js        Slack 메시지(Block Kit) 만들기. 서버와 화면이 같이 씀
+│   ├── incident-flow.js 알람 → Slack → AI 조사 → 승인 → 조치 → 회복 확인 흐름
+│   ├── store.js, auth.js 장애 기록·감사 로그 저장, 온콜 로그인
+│   ├── slack.js, slack-client.js  Slack 메시지 만들기, 보내기
 │   ├── gemini.js       Gemini API 연결 (한도 초과 시 모델 자동 전환)
+│   ├── claude-cli.js, mcp-tools.js  Claude로 같은 조사를 돌려 비교할 때 사용
 │   └── llm.js, env.js  모델 선택, .env 읽기
 ├── data/
 │   ├── cases/          RCAEval RE2 사례 30건 요약
 │   ├── scenarios.json  직접 설계 시나리오 8건 (정답 포함)
 │   ├── live/           실제 환경 실험 기록
 │   └── bundle.js 등    화면용 데이터 (자동 생성)
-├── live/               실제 환경 실험 코드 (Docker)
+├── live/               실제 환경 실험 코드 (Docker): 감시, 장애 넣기, 조치, 회복 판정
+├── deploy/             설치·시연 스크립트 (WSL, GCP)
 ├── scripts/            데이터 변환, AI 조사 기록, 민감도 분석
 ├── docs/               배경지식 노트, 검토 자료
 └── old/                이전 버전 코드 (참고용)
