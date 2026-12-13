@@ -3,7 +3,7 @@
 //   GET  /                    → 장애 목록 (?f=live|rcaeval|scenario)
 //   GET  /incidents/:id       → 장애 상세 (Slack '자세히 보기'가 여는 주소)
 //   GET  /verify              → 검증 결과 (evaluate.js로 계산)
-//   GET/POST /login, POST /logout → 온콜 로그인 (ONCALL_PASSWORD)
+//   GET/POST /login, POST /logout → 온콜 로그인 (ONCALL_PASSWORD) · 공개 데모에서는 심사용 로그인 (모의 승인만)
 //   POST /api/incidents/:id/decision → 웹 승인·다른 조치·거절 (로그인한 온콜만)
 //   POST /slack/actions       ← Slack 앱 Interactivity 주소 (선택). Slack에서는 조치를 승인하지 않으므로 요청이 와도 실행 없이 안내만 함
 //   POST /alertmanager        ← Alertmanager webhook_config의 url로 이 주소를 넣으면 된다
@@ -28,6 +28,16 @@ const Model = require('./web/model.js');
 const Pages = require('./web/pages.js');
 
 const ROOT = __dirname;
+// 공개 데모(PUBLIC_DEMO=1)의 심사용 계정: 실제 조치 없이 화면에서 모의 승인만 해 보는 계정.
+// 비밀번호는 Git에 두지 않고 scrypt 해시만 둔다 (JUDGE_PASSWORD_HASH로 바꿀 수 있음, 형식 salt:hex)
+const JUDGE = process.env.PUBLIC_DEMO === '1';
+const JUDGE_HASH = process.env.JUDGE_PASSWORD_HASH || '721fcdb1beb4a3fd9334b52eb124e1d7:0e87b9ef9e57abee5d2f3fe80b76b16e47d1f5262ba3f26019053fa16b2dbbf8';
+function judgeVerify(pw) {
+  const crypto = require('crypto');
+  const [salt, hex] = JUDGE_HASH.split(':');
+  const want = Buffer.from(hex, 'hex'), got = crypto.scryptSync(pw, salt, want.length);
+  return crypto.timingSafeEqual(want, got);
+}
 const PORT = Number(process.env.PORT || 8787);
 const kstNow = () => new Date(Date.now() + 9 * 3600e3).toISOString().replace('T', ' ').slice(0, 19);
 
@@ -54,7 +64,8 @@ function createApp({
   execute = (type, svc) => require('./live/ops.js').execute(type, svc),
   plan = (type, svc) => require('./live/ops.js').plan(type, svc), // 실행 없이 명령 문자열만 (승인 전 확인용)
   watchRecovery = (o) => require('./live/recovery.js').watch(o),
-  auth = makeAuth({ secure: /^https:/.test(process.env.PUBLIC_BASE_URL || '') }),
+  judge = JUDGE,
+  auth = makeAuth({ secure: /^https:/.test(process.env.PUBLIC_BASE_URL || ''), ...(judge ? { password: '', verify: judgeVerify } : {}) }),
   slackSecret = process.env.SLACK_SIGNING_SECRET,
   trustProxy = process.env.TRUST_PROXY === '1', // Caddy 같은 프록시 뒤에서만 켬: X-Forwarded-For 첫 주소를 접속 IP로 (로그인 실패 제한용)
   quiet = false,
@@ -111,7 +122,7 @@ function createApp({
     try {
       const u = new URL(req.url, 'http://x');
       const user = auth.session(req);
-      const page = { user, authEnabled: auth.enabled };
+      const page = { user, authEnabled: auth.enabled, judge };
 
       if (req.method === 'POST' && u.pathname === '/alertmanager') {
         // 공개 데모(PUBLIC_DEMO=1): 아무나 알람을 넣지 못하게 막고, 저장된 기록 재생만 보여 준다
@@ -149,7 +160,7 @@ function createApp({
       if (req.method === 'GET' && m) {
         const vm = Model.detail(store, decodeURIComponent(m[1]));
         if (!vm) return send(res, 404, Pages.listPage({ data: Model.listData(store, 'live'), filter: 'live', ...page }).replace('<h1>장애 목록</h1>', '<h1>없는 장애</h1>'));
-        const real = !!user && vm.source === 'server';
+        const real = !judge && !!user && vm.source === 'server'; // 심사용 계정은 언제나 모의 실행
         if (vm.source === 'server') {
           if (user) { flow.viewed(vm.id, user.name); vm.timeline = Model.detail(store, vm.id).timeline; } // 조회 기록은 로그인한 온콜만
           if (vm.action) vm.action.commands = Object.fromEntries(vm.action.allowed.map((t) => { const ran = vm.phase !== 'pending' && vm.action.actions.filter((x) => x.type === t && x.command).pop(); if (ran) return [t, ran.command]; try { const p = plan(t, vm.action.svc); return [t, p.command || p.note]; } catch (e) { return [t, `명령 확인 실패: ${e.message}`]; } }));
@@ -171,6 +182,7 @@ function createApp({
       const dm = u.pathname.match(/^\/api\/incidents\/([^/]+)\/decision$/);
       if (req.method === 'POST' && dm) {
         if (!sameOrigin(req)) return json(res, 403, { ok: false, error: '다른 사이트에서 온 요청' });
+        if (judge) return json(res, 403, { ok: false, error: '공개 데모에서는 실제 조치 없음 (심사용 계정은 화면에서 모의 실행만)' });
         if (!user) return json(res, 401, { ok: false, error: '온콜 로그인 필요 (로그인하지 않으면 데모 모드)' });
         let b; try { b = JSON.parse(await readBody(req, 1e4)); } catch { return json(res, 400, { ok: false, error: 'JSON 형식 아님' }); }
         const r = await flow.decide(decodeURIComponent(dm[1]), { choice: b.choice, action: b.action, step: b.step, by: user.name, via: '웹' });
@@ -216,7 +228,7 @@ if (require.main === module) {
   app.server.listen(PORT, () => {
     const base = process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`;
     console.log(`온콜 웹사이트·알람 수신 서버: ${base}  (Alertmanager 웹훅 주소: ${base}/alertmanager)`);
-    console.log(`Slack: ${makeSlackClient().mode === 'bot' ? '봇 토큰 (메시지 고치기·스레드 답글 가능)' : makeSlackClient().mode === 'webhook' ? '웹훅 (보내기만)' : '연결 안 됨 (화면 출력만)'} · Slack Interactivity(선택): ${process.env.SLACK_SIGNING_SECRET ? `${base}/slack/actions` : '꺼짐'} · 온콜 로그인: ${app.auth.enabled ? '켜짐' : '꺼짐 (ONCALL_PASSWORD 없음)'} · AI 시간 제한 ${Number(process.env.AI_TIMEOUT_S || 180)}초`);
+    console.log(`Slack: ${makeSlackClient().mode === 'bot' ? '봇 토큰 (메시지 고치기·스레드 답글 가능)' : makeSlackClient().mode === 'webhook' ? '웹훅 (보내기만)' : '연결 안 됨 (화면 출력만)'} · Slack Interactivity(선택): ${process.env.SLACK_SIGNING_SECRET ? `${base}/slack/actions` : '꺼짐'} · 온콜 로그인: ${JUDGE ? '심사용 계정 (모의 실행만)' : app.auth.enabled ? '켜짐' : '꺼짐 (ONCALL_PASSWORD 없음)'} · AI 시간 제한 ${Number(process.env.AI_TIMEOUT_S || 180)}초`);
   });
 }
 module.exports = { createApp, loadDataset };

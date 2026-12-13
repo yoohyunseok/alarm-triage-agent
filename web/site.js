@@ -39,6 +39,7 @@
     if (rv !== 'ok') return;
     const action = choice === 'approve' ? P.type : choice === 'alt' ? $('cf-alt').value : 'none';
     if (P.real) return sendReal(choice, action);
+    if (P.judge && P.user) return judgeRun({ choice, action, at: hhmm() });
     const st = { choice, action, at: hhmm() };
     localStorage.setItem(KEY, JSON.stringify(st));
     replay(st);
@@ -65,15 +66,49 @@
   // 조치 실행·회복 확인 중이면 10초마다 새로 고침
   if (P.phase === 'executing' || P.phase === 'verifying') setTimeout(() => location.reload(), 10000);
 
+  // ── 심사용 계정: 모의 실행 (서버에 보내지 않음, 저장하지 않음 → 새로고침하면 처음 상태) ──
+  function judgeRun(st) {
+    const box = $('decide-box');
+    const what = st.choice === 'reject' ? '거절' : `${P.actKo[st.action]} ${st.choice === 'alt' ? '다른 조치 ' : ''}승인`;
+    box.innerHTML = '';
+    const mk = document.createElement('div'); mk.className = 'mk'; mk.textContent = '결정 (모의 실행)';
+    const h = document.createElement('div'); h.className = 'h3'; h.textContent = `${st.at} ${P.user} (심사용) ${what}`;
+    const s = document.createElement('p'); s.className = 's'; s.setAttribute('role', 'status');
+    s.textContent = st.choice === 'reject' ? '거절됨 · 조치 실행 없음. 담당자가 직접 조사' : '모의 실행 중… (실제 서버 조작 없음)';
+    box.append(mk, h, s);
+    const tl = $('timeline');
+    const addTl = (text, strong) => { if (!tl) return; const li = document.createElement('li'), t = document.createElement('span'), x = document.createElement(strong ? 'b' : 'span'); t.className = 't mute'; t.textContent = st.at; x.textContent = text; const w = document.createElement('span'); w.append(x); li.append(t, w); tl.append(li); };
+    addTl(`${P.user} (심사용) ${what} · 웹`, true);
+    const again = () => { const p = document.createElement('p'); p.className = 's'; const b = document.createElement('button'); b.className = 'link'; b.textContent = '처음 상태로 다시 해 보기'; b.addEventListener('click', () => location.reload()); p.append(b); box.append(p); };
+    if (st.choice === 'reject') return again();
+    setTimeout(() => {
+      const rec = document.querySelector(`[data-rec="${st.action}"]`);
+      if (P.simulated && P.sims && P.sims[st.action]) {
+        show('[data-before]', false); show('[data-rec]', false);
+        const def = $('rec-default'); if (def) def.hidden = true;
+        const r = $('result-box'); if (r) r.hidden = true;
+        if (rec) rec.hidden = false;
+        s.textContent = P.sims[st.action].text;
+        addTl(P.sims[st.action].text);
+      } else if (P.recorded && st.action === (P.recordedAction || P.type)) {
+        show('[data-after]', true); show('[data-before]', false);
+        s.textContent = '실제 환경에서 같은 조치를 실행한 기록으로 결과와 회복 그래프를 보여 줌';
+      } else {
+        s.textContent = `이 장애는 실제 환경 기록이라 ${P.actKo[P.recordedAction || P.type]} 결과만 있음. 다른 조치는 선택만 기록`;
+      }
+      again();
+    }, 1500);
+  }
+
   // ── 데모 재생 ──
   function show(sel, on) { document.querySelectorAll(sel).forEach((el) => { el.hidden = !on; }); }
   function replay(st) {
     const box = $('decide-box');
-    const who = `${st.at} 데모 사용자`;
+    const who = st.replayOnly ? '기록 재생 ·' : `${st.at} 데모 사용자`;
     const what = st.choice === 'reject' ? '거절' : `${P.actKo[st.action]} ${st.choice === 'alt' ? '다른 조치 ' : ''}승인`;
     box.innerHTML = '';
     const mk = document.createElement('div'); mk.className = 'mk'; mk.textContent = '결정 (데모)';
-    const h = document.createElement('div'); h.className = 'h3'; h.textContent = `${who} ${what} (웹)`;
+    const h = document.createElement('div'); h.className = 'h3'; h.textContent = `${who} ${what} (${st.replayOnly ? '기록' : '웹'})`;
     box.append(mk, h);
     const sameAsRecord = st.choice !== 'reject' && (P.recordedAction ? st.action === P.recordedAction : st.action === P.type);
     if (st.choice === 'reject') {
@@ -91,8 +126,10 @@
     s.textContent = P.recorded ? '이 조치는 실제 환경 기록이 없어 결과를 재생할 수 없음. 선택만 이 브라우저에 남김' : '데모 모드라 실제 조치 없음. 온콜 로그인 후에만 실행';
     box.append(s);
   }
+  const rp = document.querySelector('[data-replay]');
+  if (rp) rp.addEventListener('click', () => replay({ choice: 'approve', action: P.recordedAction || P.type, at: hhmm(), replayOnly: true }));
   const saved = localStorage.getItem(KEY);
-  if (saved && !P.real) { try { replay(JSON.parse(saved)); } catch {} }
+  if (saved && !P.real && !P.judge) { try { replay(JSON.parse(saved)); } catch {} }
   const reset = document.querySelector('[data-reset]');
   if (reset) reset.addEventListener('click', () => { localStorage.removeItem(KEY); location.reload(); });
 })();

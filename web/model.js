@@ -179,18 +179,20 @@ function expVM(ep, r) {
   const d = r.groups && r.groups.length ? Slack.describe(ep, r) : null;
   const sims = page ? Object.fromEntries(((Core.RUNBOOK[r.root] || {}).actions || [r.action.type]).filter((t) => ACT[t]).map((t) => [t, Core.simulate(ep, r, t)])) : {};
   const sim = page ? sims[r.action.type] || Core.simulate(ep, r, r.action.type) : null;
-  let chart = null, recovery = null;
-  if (sim) {
+  // 조치별 모의 회복 그래프 (심사용 계정이 다른 조치를 골라도 그 조치의 결과를 보여 줌)
+  const recoveryOf = (type, sm) => {
     const step = 60e3, t0 = startedAt;
     const tApprove = t0 + 4 * step;
-    const pts = [[t0 - 2 * step, sim.baseline], [t0 - step, sim.baseline], [t0, sim.before], [t0 + step, sim.before], [t0 + 2 * step, sim.before], [t0 + 3 * step, sim.before], [tApprove, sim.before], ...sim.after.map((v, i) => [tApprove + (i + 1) * step, v])];
-    const okIdx = sim.ok ? sim.after.findIndex((v) => v <= sim.baseline * 1.2) : -1;
-    chart = chartFrom(pts, sim.baseline, [
-      { n: '①', t: t0, text: '장애 시작', tone: 'start' }, { n: '②', t: tApprove, text: `${ACT[r.action.type]} 승인`, tone: 'act' },
+    const pts = [[t0 - 2 * step, sm.baseline], [t0 - step, sm.baseline], [t0, sm.before], [t0 + step, sm.before], [t0 + 2 * step, sm.before], [t0 + 3 * step, sm.before], [tApprove, sm.before], ...sm.after.map((v, i) => [tApprove + (i + 1) * step, v])];
+    const okIdx = sm.ok ? sm.after.findIndex((v) => v <= sm.baseline * 1.2) : -1;
+    const ch = chartFrom(pts, sm.baseline, [
+      { n: '①', t: t0, text: '장애 시작', tone: 'start' }, { n: '②', t: tApprove, text: `${ACT[type]} 승인`, tone: 'act' },
       okIdx >= 0 && { n: '③', t: tApprove + (okIdx + 1) * step, text: '회복 확인', tone: 'ok' },
-    ].filter(Boolean), { label: `${S(sim.watch)} ${sim.label} (모의)`, unit: sim.unit });
-    recovery = { head: sim.ok ? `${A[r.action.type]} 뒤 장애 전 수준으로 회복 (모의 실행)` : `${A[r.action.type]} 뒤에도 회복 안 됨 (모의 실행) · 다음 조치 ${A[r.fallback] || '-'} 제안`, rule: `회복 기준: 장애 전 값의 120% 이하 · ${sim.assumption}`, chart };
-  }
+    ].filter(Boolean), { label: `${S(sm.watch)} ${sm.label} (모의)`, unit: sm.unit });
+    return { head: sm.ok ? `${A[type]} 뒤 장애 전 수준으로 회복 (모의 실행)` : `${A[type]} 뒤에도 회복 안 됨 (모의 실행) · 다음 조치 ${type === r.action.type ? A[r.fallback] || '-' : '담당자 확인'} 제안`, rule: `회복 기준: 장애 전 값의 120% 이하 · ${sm.assumption}`, chart: ch };
+  };
+  const recovery = sim ? recoveryOf(r.action.type, sim) : null;
+  const recoveries = page ? Object.fromEntries(Object.entries(sims).map(([k, sm]) => [k, recoveryOf(k, sm)])) : null;
   const status = !r.groups || !r.groups.length ? ['알람 없음', 'none'] : !page ? ['호출 없음', 'none'] : sim.ok ? ['회복 (모의)', 'ok'] : ['미회복 (모의)', 'bad'];
   const t = (k) => hhmm(startedAt + k * 60e3);
   return {
@@ -207,7 +209,7 @@ function expVM(ep, r) {
       fallback: A[r.fallback] || '-', allowed: Object.keys(sims), step: 0,
       sims: Object.fromEntries(Object.entries(sims).map(([k, s]) => [k, { ok: s.ok, text: `${S(r.root)} ${A[k]} 모의 실행 · ${s.ok ? '회복' : '회복 안 됨'} (${S(s.watch)} ${s.label} ${s.before}${s.unit} → ${s.after[s.after.length - 1]}${s.unit})` }])),
     } : null,
-    recovery,
+    recovery, recoveries,
     timeline: [
       { t: t(0), text: `알람 ${ep.alerts.length}건 · '${r.verdict}' 판정${page ? ', Slack으로 담당자 호출' : ''}` },
       r.mode === 'llm' && { t: '', text: `AI 원인 분석 완료 (녹화본) · 원인 ${r.root}${page ? ` · ${A[r.action.type]} 제안` : ''}` },

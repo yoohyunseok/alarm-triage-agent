@@ -5,11 +5,11 @@ const A = Core.ACTION_KO, S = Core.short;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ACT = { rollback: '롤백', restart: '재시작', scaleout: '스케일아웃' };
 
-function layout({ title, tab, body, user, authEnabled, next = '/' }) {
+function layout({ title, tab, body, user, authEnabled, judge, next = '/' }) {
   const t = (k, href, label) => `<a href="${href}"${tab === k ? ' aria-current="page"' : ''}>${label}</a>`;
   const login = user
-    ? `<form method="post" action="/logout" class="who"><span>${esc(user.name)} · 온콜</span><button type="submit" class="ghost">로그아웃</button></form>`
-    : `<a class="ghost" href="/login?next=${encodeURIComponent(next)}">온콜 로그인</a>`;
+    ? `<form method="post" action="/logout" class="who"><span>${esc(user.name)} · ${judge ? '심사용' : '온콜'}</span><button type="submit" class="ghost">로그아웃</button></form>`
+    : `<a class="ghost" href="/login?next=${encodeURIComponent(next)}">${judge ? '심사용 로그인' : '온콜 로그인'}</a>`;
   return `<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · 온콜 도우미</title>
@@ -27,7 +27,7 @@ const stBadge = (text, tone) => `<span class="badge s-${tone}">${esc(text)}</spa
 const when = (ms) => { const d = new Date(ms + 9 * 3600e3); return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${d.toISOString().slice(11, 16)}`; };
 
 // ── 장애 목록 ──
-function listPage({ data, filter, user, authEnabled }) {
+function listPage({ data, filter, user, authEnabled, judge }) {
   const { rows, cards, counts } = data;
   const f = (k, label) => `<a class="chip${filter === k ? ' on' : ''}" href="/?f=${k}"${filter === k ? ' aria-current="true"' : ''}>${label}</a>`;
   const body = `
@@ -45,7 +45,7 @@ ${rows.map((r) => `<tr><td class="mute t" data-l="시작">${esc(when(r.startedAt
 <td data-l="담당">${esc(r.summary.team)}</td><td data-l="조치">${esc(r.listAction)}</td><td data-l="상태">${stBadge(r.statusText, r.statusTone)}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">기록 없음</td></tr>'}
 </tbody></table></div>
 <p class="note center">'대시보드'·'무시'로 판정된 알람(담당자 호출 없음)은 실험 데이터·시나리오 탭에서 확인</p>`;
-  return layout({ title: '장애 목록', tab: 'list', body, user, authEnabled, next: '/' });
+  return layout({ title: '장애 목록', tab: 'list', body, user, authEnabled, judge, next: '/' });
 }
 
 // ── 회복 그래프: 선 1개, 점선 기준선(회복 기준, 없으면 평소), 점 3개 ──
@@ -79,7 +79,9 @@ ${c.marks.map(label).join('')}
 }
 
 // ── 장애 상세 ──
-function detailPage({ vm, user, authEnabled, real }) {
+function detailPage({ vm, user, authEnabled, real, judge }) {
+  const jUser = judge && user; // 심사용 로그인: 화면에서 직접 눌러 보는 모의 실행 (실제 서버 조작 없음)
+  const jGuest = judge && !user; // 공개 데모 로그인 전: 기록 재생만
   const sm = vm.summary;
   const a = vm.action;
   const pending = a && (!a.decision || a.decision.status === '대기') && (vm.recorded || vm.phase === 'pending');
@@ -93,13 +95,13 @@ function detailPage({ vm, user, authEnabled, real }) {
     impact: [vm.impact.head, ...vm.impact.lines.slice(0, 2)].join(' · '),
     cause: vm.cause ? `${vm.cause.conclusion}${vm.cause.aiFailed ? ' (AI 분석 실패, 규칙 기준이라 틀릴 수 있음)' : ''}` : 'AI 원인 분석 전',
     risk: `되돌리기 ${a.reversible} · 미회복 시 다음 조치: ${a.fallback}`,
-    auth: real ? `${user.name} · 온콜 로그인 · 실제 조치 실행` : user ? `${user.name} 로그인 · ${vm.source === 'server' ? '' : '기록·실험 사례라 '}데모 모드 (실제 조치 없음)` : `로그인 안 함 · 데모 모드 (실제 조치 없음)${authEnabled && vm.source === 'server' ? ' · 실제 조치는 온콜 로그인 후' : ''}`,
+    auth: real ? `${user.name} · 온콜 로그인 · 실제 조치 실행` : jUser ? `${user.name} · 심사용 계정 · 모의 실행 (실제 서버 조작 없음)` : user ? `${user.name} 로그인 · ${vm.source === 'server' ? '' : '기록·실험 사례라 '}데모 모드 (실제 조치 없음)` : `로그인 안 함 · 데모 모드 (실제 조치 없음)${authEnabled && vm.source === 'server' ? ' · 실제 조치는 온콜 로그인 후' : ''}`,
   } : null;
   const cmdOf = (t) => (vm.simulated ? '모의 실행 (실제 명령 없음)' : (a.commands && a.commands[t]) || (vm.recorded ? '기록된 명령 없음 (재생만)' : '-'));
   const actionBox = !a ? `<section class="sec c-blue"><div class="k blue">조치</div><div class="h2">${vm.verdict === '즉시 호출' ? 'AI 원인 분석이 끝나면 추천 조치가 여기에 표시됨' : '담당자 호출 없음 · 조치 승인 대상 아님'}</div></section>` : `
 <section class="sec c-blue" id="action" data-step="${a.step}" data-recorded-action="${esc(a.type)}">
   <div class="row between"><div class="k blue">조치${a.step ? ` · ${a.step + 1}번째 제안` : ''}</div>
-  ${real ? '<span class="pill real">온콜 로그인 · 실제 조치 실행</span>' : '<span class="pill">데모 모드 · 실제 조치 없이 기록만 재생</span>'}</div>
+  ${real ? '<span class="pill real">온콜 로그인 · 실제 조치 실행</span>' : jUser ? '<span class="pill real">심사용 계정 · 모의 실행 (실제 서버 조작 없음)</span>' : '<span class="pill">데모 모드 · 실제 조치 없이 기록만 재생</span>'}</div>
   <div class="h2">${esc(a.label)}</div>
   ${a.effect ? `<p class="s">기대 효과: ${esc(a.effect)}</p>` : ''}
   <div class="panel check" id="check-box"><div class="mk">승인 전 확인</div>
@@ -113,7 +115,9 @@ function detailPage({ vm, user, authEnabled, real }) {
   <div class="grid2">
     <div class="panel" id="decide-box">
       <div class="mk">${pending ? '승인 대기' : '결정'}</div>
-      ${pending ? `<div class="btns">
+      ${pending && jGuest ? `<div class="btns"><button class="primary" data-replay>기록 재생 보기</button><a class="ghost" href="/login?next=${encodeURIComponent(`/incidents/${vm.id}`)}">심사용 로그인</a></div>
+        <p class="s">심사용 로그인 후 승인 · 다른 조치 · 거절을 직접 눌러 볼 수 있음 (모의 실행, 실제 서버 조작 없음)</p>`
+      : pending ? `<div class="btns">
         <button class="primary" data-choice="approve" data-action="${esc(a.type)}">${esc(ACT[a.type] || A[a.type])} 승인</button>
         <button data-choice="alt">다른 조치</button>
         <button data-choice="reject">거절</button></div>
@@ -130,12 +134,12 @@ function detailPage({ vm, user, authEnabled, real }) {
 </section>`;
 
   const rec = vm.recovery;
-  const recBox = `<section class="sec c-mint"${rec ? hide : ''}>
+  const recBox = `<section class="sec c-mint" id="rec-default"${rec ? hide : ''}>
   <div class="k green">회복 확인</div>
   ${rec ? `<div class="h2">${esc(rec.head)}</div>
   ${rec.chart ? `<figure class="fig">${chartSvg(rec.chart)}<figcaption><span class="legend">${rec.chart.marks.map((m) => `<span class="lg-${m.tone}">${esc(m.n)} ${esc(m.text)}</span>`).join('')}</span>${esc(rec.rule)}</figcaption></figure>` : `<p class="s">${esc(rec.rule)}</p>`}`
     : `<div class="h2">${vm.phase === 'executing' || vm.phase === 'verifying' ? '조치 실행 후 3분간 회복 여부 확인 중' : '조치 실행 후 표시'}</div>`}
-</section>${rec && vm.recorded ? `<section class="sec c-mint" data-before><div class="k green">회복 확인</div><div class="h2">조치 승인 후 표시</div><p class="s">데모: 위 승인 버튼을 누르면 기록된 실행과 회복 그래프를 재생</p></section>` : ''}`;
+</section>${rec && vm.recorded ? `<section class="sec c-mint" data-before><div class="k green">회복 확인</div><div class="h2">조치 승인 후 표시</div><p class="s">${jUser ? '위에서 승인 · 다른 조치 · 거절을 누르면 모의 실행 후 회복 그래프를 보여 줌' : jGuest ? "데모: '기록 재생 보기'를 누르면 기록된 실행과 회복 그래프를 재생" : '데모: 위 승인 버튼을 누르면 기록된 실행과 회복 그래프를 재생'}</p></section>` : ''}${jUser && vm.recoveries ? Object.entries(vm.recoveries).map(([k, r]) => `<section class="sec c-mint" data-rec="${esc(k)}" hidden><div class="k green">회복 확인 (모의 실행)</div><div class="h2">${esc(r.head)}</div>${r.chart ? `<figure class="fig">${chartSvg(r.chart)}<figcaption><span class="legend">${r.chart.marks.map((m) => `<span class="lg-${m.tone}">${esc(m.n)} ${esc(m.text)}</span>`).join('')}</span>${esc(r.rule)}</figcaption></figure>` : `<p class="s">${esc(r.rule)}</p>`}</section>`).join('') : ''}`;
 
   const cause = vm.cause;
   const body = `
@@ -168,21 +172,21 @@ ${recBox}
 <div class="grid2">
   <section class="sec c-gray"><div class="k">${esc(vm.timelineTitle || '진행 기록')}</div><ol class="tl" id="timeline">${vm.timeline.map((e) => `<li${e.after && vm.recorded ? ' data-after hidden' : ''}><span class="t mute">${esc(e.t)}</span><span>${e.strong ? `<b>${esc(e.text)}</b>` : esc(e.text)}</span></li>`).join('')}</ol></section>
   <section class="sec c-cream"><div class="k brown">이후 할 일</div>${vm.todo.length ? `<div class="h3">${vm.todo.map(esc).join('<br>')}</div>` : '<div class="s">없음</div>'}
-  <p class="s">${a ? `회복되지 않으면 ${'6분'} 뒤 다음 조치(${esc(a.fallback)}) 승인 요청이 여기에 표시됨` : ''}</p>${vm.recorded ? '<p class="s"><button class="link" data-reset>데모 재생 처음으로</button></p>' : ''}</section>
+  <p class="s">${a ? `회복되지 않으면 ${'6분'} 뒤 다음 조치(${esc(a.fallback)}) 승인 요청이 여기에 표시됨` : ''}</p>${vm.recorded ? `<p class="s"><button class="link" data-reset>${jUser ? '처음 상태로 (새로고침과 같음)' : '데모 재생 처음으로'}</button></p>` : ''}</section>
 </div>
 <dialog id="confirm" aria-labelledby="cf-title"><form method="dialog" class="dlg">
   <h2 id="cf-title">실행 확인</h2><div id="cf-body"></div>
   <dl class="checks" id="cf-check"></dl>
   <label id="cf-alt-wrap" hidden>조치 고르기 <select id="cf-alt">${a ? a.allowed.filter((t) => t !== a.type).map((t) => `<option value="${t}">${esc(a.svc)} ${esc(A[t])}</option>`).join('') : ''}</select></label>
-  <p class="s" id="cf-mode">${real ? '실제 조치를 실행함. 되돌릴 수 있는 조치(롤백·재시작·스케일아웃)만 가능' : '데모 모드 · 실제 조치 없이 기록만 재생 · 이 브라우저에서만 보임'}</p>
+  <p class="s" id="cf-mode">${real ? '실제 조치를 실행함. 되돌릴 수 있는 조치(롤백·재시작·스케일아웃)만 가능' : jUser ? '심사용 계정 · 모의 실행만 (실제 서버 조작 없음) · 새로고침하면 처음 상태로' : '데모 모드 · 실제 조치 없이 기록만 재생 · 이 브라우저에서만 보임'}</p>
   <div class="btns"><button value="cancel">취소</button><button value="ok" class="primary" id="cf-ok">실행</button></div>
 </form></dialog>
-<script type="application/json" id="page-data">${JSON.stringify({ id: vm.id, real: !!real, recorded: !!vm.recorded, simulated: !!vm.simulated, step: a ? a.step : 0, svc: a ? a.svc : null, type: a ? a.type : null, label: a ? a.label : null, actKo: A, sims: a && a.sims ? a.sims : null, recordedAction: a && a.recorded && a.recorded.decisions[0] ? a.recorded.decisions[0].action : null, check, risks: a ? Object.fromEntries(a.allowed.concat(a.type).map((t) => [t, `되돌리기 ${(a.reversibles || {})[t] || a.reversible} · 미회복 시 다음 조치: ${t === a.type ? a.fallback : '담당자 확인'}`])) : null, commands: a ? Object.fromEntries(a.allowed.concat(a.type).map((t) => [t, cmdOf(t)])) : null, phase: vm.phase || null, user: user ? user.name : null }).replace(/</g, '\\u003c')}</script>`;
-  return layout({ title: vm.title, tab: 'list', body, user, authEnabled, next: `/incidents/${vm.id}` });
+<script type="application/json" id="page-data">${JSON.stringify({ id: vm.id, real: !!real, recorded: !!vm.recorded, simulated: !!vm.simulated, step: a ? a.step : 0, svc: a ? a.svc : null, type: a ? a.type : null, label: a ? a.label : null, actKo: A, sims: a && a.sims ? a.sims : null, recordedAction: a && a.recorded && a.recorded.decisions[0] ? a.recorded.decisions[0].action : null, check, risks: a ? Object.fromEntries(a.allowed.concat(a.type).map((t) => [t, `되돌리기 ${(a.reversibles || {})[t] || a.reversible} · 미회복 시 다음 조치: ${t === a.type ? a.fallback : '담당자 확인'}`])) : null, commands: a ? Object.fromEntries(a.allowed.concat(a.type).map((t) => [t, cmdOf(t)])) : null, phase: vm.phase || null, user: user ? user.name : null, judge: !!judge }).replace(/</g, '\\u003c')}</script>`;
+  return layout({ title: vm.title, tab: 'list', body, user, authEnabled, judge, next: `/incidents/${vm.id}` });
 }
 
 // ── 검증 결과 ──
-function verifyPage({ data, user, authEnabled }) {
+function verifyPage({ data, user, authEnabled, judge }) {
   const { ev, pct, sens, models, live, counts, titleOf } = data;
   const b = ev.base, a = ev.agent;
   const sensTable = (g, first) => !sens ? '' : `<div class="tablebox"><table><thead><tr><th>${first}</th><th>알람</th><th>호출</th><th>놓친 장애</th><th>평소 구간 잘못된 알람</th></tr></thead><tbody>
@@ -217,19 +221,19 @@ ${sens ? `<h2>기준을 바꿔도 결과가 유지되는지 (민감도 분석)</
 ${sensTable('응답 시간 배수·하한', '울리는 기준 (호출까지 5분)')}
 ${sensTable('호출까지 지속 시간', '호출까지 지속 시간 (2배+100ms)')}` : ''}
 </details>`;
-  return layout({ title: '검증 결과', tab: 'verify', body, user, authEnabled, next: '/verify' });
+  return layout({ title: '검증 결과', tab: 'verify', body, user, authEnabled, judge, next: '/verify' });
 }
 
-function loginPage({ error, next, user, authEnabled }) {
-  const body = `<div class="head"><h1>온콜 로그인</h1><p class="sub">로그인한 온콜만 실제 조치(롤백·재시작·스케일아웃)를 실행. 로그인하지 않으면 데모 모드</p></div>
+function loginPage({ error, next, user, authEnabled, judge }) {
+  const body = `<div class="head"><h1>${judge ? '심사용 로그인' : '온콜 로그인'}</h1><p class="sub">${judge ? '심사용 계정으로 로그인하면 장애 상세에서 승인 · 다른 조치 · 거절을 직접 눌러 볼 수 있음. 모의 실행이라 실제 서버에는 아무것도 하지 않음' : '로그인한 온콜만 실제 조치(롤백·재시작·스케일아웃)를 실행. 로그인하지 않으면 데모 모드'}</p></div>
 <form method="post" action="/login" class="card c-gray login">
 ${error ? `<p class="warn" role="alert">${esc(error)}</p>` : ''}
-${authEnabled ? '' : '<p class="warn">서버에 ONCALL_PASSWORD가 설정되지 않아 로그인이 꺼져 있음</p>'}
+${authEnabled || judge ? '' : '<p class="warn">서버에 ONCALL_PASSWORD가 설정되지 않아 로그인이 꺼져 있음</p>'}
 <input type="hidden" name="next" value="${esc(next || '/')}">
 <label>이름 (승인 기록에 남음)<input name="name" autocomplete="name" required maxlength="20"></label>
 <label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label>
 <button class="primary" type="submit">로그인</button></form>`;
-  return layout({ title: '온콜 로그인', tab: '', body, user, authEnabled: true });
+  return layout({ title: judge ? '심사용 로그인' : '온콜 로그인', tab: '', body, user, authEnabled: true, judge });
 }
 
 module.exports = { listPage, detailPage, verifyPage, loginPage, chartSvg, esc };
